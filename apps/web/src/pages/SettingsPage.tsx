@@ -23,6 +23,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
+import { useToast } from '../components/ToastProvider';
 
 type SectionId =
   | 'paths'
@@ -36,7 +37,13 @@ type SectionId =
 
 const SECTION_KEYS: Record<SectionId, Array<keyof BookdropSettings>> = {
   paths: ['ebooksDir', 'audiobooksDir'],
-  naming: ['ebookFolderTemplate', 'audiobookFolderTemplate'],
+  naming: [
+    'ebookFolderTemplate',
+    'ebookFileTemplate',
+    'audiobookFolderTemplate',
+    'audiobookFileTemplate',
+    'audiobookMultiFileTemplate',
+  ],
   conversion: ['conversionMode', 'keepOriginalEpubBackup', 'ebookConvertPath'],
   opds: ['opdsEnabled', 'opdsUsername', 'opdsPassword'],
   hardcover: ['hardcoverApiToken'],
@@ -83,6 +90,7 @@ const VALID_SECTIONS = new Set<SectionId>(Object.keys(SECTION_KEYS) as SectionId
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
   const { data: savedSettings, isLoading } = useQuery({
@@ -131,7 +139,6 @@ export function SettingsPage() {
       }
     >
   >({});
-  const [savedNotice, setSavedNotice] = useState(false);
 
   useEffect(() => {
     if (savedSettings && !form) setForm(savedSettings);
@@ -162,10 +169,16 @@ export function SettingsPage() {
     mutationFn: (next: BookdropSettings) => api.updateSettings(next),
     onSuccess: (updated) => {
       setForm(updated);
-      setSavedNotice(true);
-      setTimeout(() => setSavedNotice(false), 3000);
+      toast({ title: 'Settings saved' });
       queryClient.setQueryData(['settings'], updated);
       queryClient.invalidateQueries({ queryKey: ['health'] });
+    },
+    onError: (err) => {
+      toast({
+        title: 'Failed to save settings',
+        description: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      });
     },
   });
 
@@ -207,30 +220,101 @@ export function SettingsPage() {
     </Section>
   );
 
+  const previewPath = (folderTpl: string, fileTpl: string, ext: string) => {
+    const sample = (tpl: string) =>
+      tpl
+        .replace(/\.\{ext\}$/i, '')
+        .replace(/\{Author\}/gi, 'Jim Butcher')
+        .replace(/\{Title\}/gi, 'Twelve Months')
+        .replace(/\{Year\}/gi, '2026')
+        .replace(/\{Series\}/gi, 'The Dresden Files')
+        .replace(/\{SeriesPosition\}/gi, '18')
+        .replace(/\{Part\}/gi, '01')
+        .replace(/\{PartTotal\}/gi, '12')
+        .replace(/\{OriginalName\}/gi, 'Chapter 01')
+        .replace(/\(\s*\)/g, '')
+        .replace(/\[\s*\]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return `${sample(folderTpl)}/${sample(fileTpl)}.${ext}`;
+  };
+
   const renderNamingSection = () => (
     <Section title="Naming Templates">
-      <div className="space-y-3">
-        <Field
-          label="Ebook Folder Template"
-          value={form.ebookFolderTemplate}
-          onChange={(v) => setField('ebookFolderTemplate', v)}
-          placeholder="{Author}/{Title} ({Year})"
-        />
-        <Field
-          label="Audiobook Folder Template"
-          value={form.audiobookFolderTemplate}
-          onChange={(v) => setField('audiobookFolderTemplate', v)}
-          placeholder="{Author}/{Title} ({Year})"
-        />
+      <div className="space-y-4">
+        <div className="space-y-2.5 p-3.5 rounded-lg bg-slate-950/50 border border-slate-800/80">
+          <div className="text-xs font-semibold text-fuchsia-300 uppercase tracking-wider">
+            Ebooks
+          </div>
+          <Field
+            label="Ebook Folder Template"
+            value={form.ebookFolderTemplate}
+            onChange={(v) => setField('ebookFolderTemplate', v)}
+            placeholder="{Author}/{Title} ({Year})"
+          />
+          <Field
+            label="Ebook Filename Template (extension added automatically)"
+            value={form.ebookFileTemplate}
+            onChange={(v) => setField('ebookFileTemplate', v)}
+            placeholder="{Author} - {Title} ({Year})"
+          />
+          <div className="text-[11px] text-slate-400 font-mono truncate">
+            Preview:{' '}
+            <span className="text-slate-200">
+              {previewPath(form.ebookFolderTemplate, form.ebookFileTemplate, 'epub')}
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-2.5 p-3.5 rounded-lg bg-slate-950/50 border border-slate-800/80">
+          <div className="text-xs font-semibold text-sky-300 uppercase tracking-wider">
+            Audiobooks
+          </div>
+          <Field
+            label="Audiobook Folder Template"
+            value={form.audiobookFolderTemplate}
+            onChange={(v) => setField('audiobookFolderTemplate', v)}
+            placeholder="{Author}/{Title} ({Year})"
+          />
+          <Field
+            label="Audiobook Filename Template (single-file .m4b)"
+            value={form.audiobookFileTemplate}
+            onChange={(v) => setField('audiobookFileTemplate', v)}
+            placeholder="{Author} - {Title} ({Year})"
+          />
+          <div className="text-[11px] text-slate-400 font-mono truncate">
+            Single-file:{' '}
+            <span className="text-slate-200">
+              {previewPath(form.audiobookFolderTemplate, form.audiobookFileTemplate, 'm4b')}
+            </span>
+          </div>
+          <Field
+            label="Audiobook Multi-Part Filename Template (multi-file .mp3; leave blank to keep original names)"
+            value={form.audiobookMultiFileTemplate}
+            onChange={(v) => setField('audiobookMultiFileTemplate', v)}
+            placeholder="{Author} - {Title} ({Year}) - Part {Part}"
+          />
+          {form.audiobookMultiFileTemplate.trim() && (
+            <div className="text-[11px] text-slate-400 font-mono truncate">
+              Multi-part:{' '}
+              <span className="text-slate-200">
+                {previewPath(form.audiobookFolderTemplate, form.audiobookMultiFileTemplate, 'mp3')}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
       <div className="text-[11px] text-slate-500">
         Tokens: <code className="text-slate-400">{'{Author}'}</code>,{' '}
         <code className="text-slate-400">{'{Title}'}</code>,{' '}
         <code className="text-slate-400">{'{Year}'}</code>,{' '}
         <code className="text-slate-400">{'{Series}'}</code>,{' '}
-        <code className="text-slate-400">{'{SeriesPosition}'}</code>. Empty{' '}
+        <code className="text-slate-400">{'{SeriesPosition}'}</code>. Multi-part audiobooks also
+        support <code className="text-slate-400">{'{Part}'}</code> (zero-padded),{' '}
+        <code className="text-slate-400">{'{PartTotal}'}</code>, and{' '}
+        <code className="text-slate-400">{'{OriginalName}'}</code>. Empty{' '}
         <code className="text-slate-400">()</code> are stripped automatically when Year is unknown.
-        Calibre Migration uses the Ebook Folder Template too.
+        Calibre Migration uses both the Ebook Folder and Filename templates.
       </div>
     </Section>
   );
@@ -785,12 +869,6 @@ export function SettingsPage() {
           </button>
         </div>
       </div>
-
-      {savedNotice && (
-        <div className="px-4 py-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-sm">
-          Settings saved!
-        </div>
-      )}
 
       <div className="flex flex-col md:flex-row gap-6 items-start">
         <nav className="w-full md:w-56 shrink-0 rounded-xl border border-slate-800/80 bg-slate-900/50 p-2.5 space-y-3">

@@ -53,6 +53,48 @@ export function renderFolderTemplate(
     .join(path.sep);
 }
 
+export function renderFileTemplate(
+  template: string,
+  book: {
+    authorName: string;
+    title: string;
+    seriesName?: string | null;
+    seriesPosition?: string | null;
+    publishedYear?: number | null;
+    part?: string | null;
+    partTotal?: string | null;
+    originalName?: string | null;
+  }
+): string {
+  const author = sanitizePathSegment(book.authorName || 'Unknown Author');
+  const title = sanitizePathSegment(book.title || 'Untitled');
+  const series = book.seriesName ? sanitizePathSegment(book.seriesName) : '';
+  const seriesPos = book.seriesPosition ? sanitizePathSegment(book.seriesPosition) : '';
+  const year = book.publishedYear ? String(book.publishedYear) : '';
+  const part = book.part ? sanitizePathSegment(book.part) : '';
+  const partTotal = book.partTotal ? sanitizePathSegment(book.partTotal) : '';
+  const originalName = book.originalName ? sanitizePathSegment(book.originalName) : '';
+
+  const rendered = template
+    .replace(/\.\{ext\}$/i, '')
+    .replace(/\{Author\}/gi, author)
+    .replace(/\{Title\}/gi, title)
+    .replace(/\{Series\}/gi, series)
+    .replace(/\{SeriesPosition\}/gi, seriesPos)
+    .replace(/\{Year\}/gi, year)
+    .replace(/\{Part\}/gi, part)
+    .replace(/\{PartTotal\}/gi, partTotal)
+    .replace(/\{OriginalName\}/gi, originalName)
+    .replace(/[\\/]+/g, ' - ')
+    .replace(/\(\s*\)/g, '')
+    .replace(/\[\s*\]/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[. -]+$/, '')
+    .trim();
+
+  return sanitizePathSegment(rendered || title);
+}
+
 /**
  * MAM H&R-safe transfer: hardlinks when on the same filesystem, falls back to copy.
  * Never moves or deletes the original file in qBittorrent's seeding folder.
@@ -232,6 +274,7 @@ export class ImportService {
       } else {
         await this.importAudiobookFiles({
           book,
+          targetBook,
           allFiles,
           sourceBase: mappedSource,
           destRoot,
@@ -317,7 +360,10 @@ export class ImportService {
 
     const chosen = ebookFiles[0];
     const srcExt = path.extname(chosen).toLowerCase();
-    const safeTitle = sanitizePathSegment(params.targetBook.title);
+    const fileStem = renderFileTemplate(
+      cfg.ebookFileTemplate || '{Author} - {Title} ({Year})',
+      params.targetBook
+    );
     const shouldConvert = this.converter.shouldConvert(srcExt, cfg.conversionMode);
 
     let finalFilePath: string;
@@ -334,11 +380,11 @@ export class ImportService {
 
         // Preserve unconverted backup (just like Calibre's *.original_epub) when normalizing EPUB -> EPUB
         if (srcExt === '.epub' && cfg.keepOriginalEpubBackup) {
-          const backupPath = path.join(params.destDir, `${safeTitle}.original_epub`);
+          const backupPath = path.join(params.destDir, `${fileStem}.original_epub`);
           await linkOrCopyFile(chosen, backupPath);
         }
 
-        finalFilePath = path.join(params.destDir, `${safeTitle}.epub`);
+        finalFilePath = path.join(params.destDir, `${fileStem}.epub`);
         await this.converter.convertToEpub({
           inputPath: chosen,
           outputPath: finalFilePath,
@@ -357,7 +403,7 @@ export class ImportService {
         convertedFrom = srcExt.slice(1);
       } else if (srcExt === '.epub') {
         // Graceful fallback when developing on Windows without ebook-convert installed
-        finalFilePath = path.join(params.destDir, `${safeTitle}.epub`);
+        finalFilePath = path.join(params.destDir, `${fileStem}.epub`);
         await linkOrCopyFile(chosen, finalFilePath);
         finalFormat = 'epub';
         this.db.logActivity({
@@ -373,7 +419,7 @@ export class ImportService {
         );
       }
     } else {
-      finalFilePath = path.join(params.destDir, `${safeTitle}${srcExt}`);
+      finalFilePath = path.join(params.destDir, `${fileStem}${srcExt}`);
       await linkOrCopyFile(chosen, finalFilePath);
       finalFormat = srcExt.slice(1);
     }
@@ -396,12 +442,14 @@ export class ImportService {
 
   private async importAudiobookFiles(params: {
     book: BookDTO | null;
+    targetBook: BookDTO;
     allFiles: string[];
     sourceBase: string;
     destRoot: string;
     destDir: string;
     relFolder: string;
   }): Promise<void> {
+    const cfg = this.settings.get();
     const audioFiles = params.allFiles.filter((f) =>
       AUDIO_EXTS.has(path.extname(f).toLowerCase())
     );
@@ -412,14 +460,60 @@ export class ImportService {
     const sourceStat = await fs.stat(params.sourceBase);
     let totalBytes = 0;
 
-    for (const file of audioFiles) {
-      const rel = sourceStat.isDirectory()
-        ? path.relative(params.sourceBase, file)
-        : path.basename(file);
-      const destFile = path.join(params.destDir, rel);
-      await linkOrCopyFile(file, destFile);
+    if (audioFiles.length === 1) {
+      const single = audioFiles[0];
+      const ext = path.extname(single).toLowerCase();
+      const fileStem = renderFileTemplate(
+        cfg.audiobookFileTemplate || '{Author} - {Title} ({Year})',
+        params.targetBook
+      );
+      const destFile = path.join(params.destDir, `${fileStem}${ext}`);
+      await linkOrCopyFile(single, destFile);
       const st = await fs.stat(destFile);
       totalBytes += st.size;
+    } else {
+      // Natural-sort multi-part audio files (handles Disc 1/01.mp3, Part 2.mp3 vs Part 10.mp3, etc.)
+      const sortedFiles = [...audioFiles].sort((a, b) => {
+        const relA = sourceStat.isDirectory() ? path.relative(params.sourceBase, a) : path.basename(a);
+        const relB = sourceStat.isDirectory() ? path.relative(params.sourceBase, b) : path.basename(b);
+        return relA.localeCompare(relB, undefined, { numeric: true, sensitivity: 'base' });
+      });
+
+      const multiTemplate = (cfg.audiobookMultiFileTemplate ?? '').trim();
+      const padWidth = Math.max(2, String(sortedFiles.length).length);
+      const partTotal = String(sortedFiles.length).padStart(padWidth, '0');
+      const usedDestNames = new Set<string>();
+
+      for (let i = 0; i < sortedFiles.length; i++) {
+        const file = sortedFiles[i];
+        const ext = path.extname(file).toLowerCase();
+        const part = String(i + 1).padStart(padWidth, '0');
+
+        let destFile: string;
+        if (multiTemplate) {
+          let stem = renderFileTemplate(multiTemplate, {
+            ...params.targetBook,
+            part,
+            partTotal,
+            originalName: path.basename(file, ext),
+          });
+          // Guard against templates missing {Part}/{OriginalName} colliding across tracks
+          if (usedDestNames.has(`${stem}${ext}`.toLowerCase())) {
+            stem = `${stem} - ${part}`;
+          }
+          usedDestNames.add(`${stem}${ext}`.toLowerCase());
+          destFile = path.join(params.destDir, `${stem}${ext}`);
+        } else {
+          const rel = sourceStat.isDirectory()
+            ? path.relative(params.sourceBase, file)
+            : path.basename(file);
+          destFile = path.join(params.destDir, rel);
+        }
+
+        await linkOrCopyFile(file, destFile);
+        const st = await fs.stat(destFile);
+        totalBytes += st.size;
+      }
     }
 
     // Also bring over embedded cover image if present and we don't have one yet

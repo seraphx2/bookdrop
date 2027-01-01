@@ -4,6 +4,7 @@ import { BookOpen, Check, Info, Search, Sparkles, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { BookCover } from './BookCover';
+import { useToast } from './ToastProvider';
 
 type FieldKey =
   | 'externalId'
@@ -41,6 +42,7 @@ export function MetadataEnrichModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [queryInput, setQueryInput] = useState(book.isbn13 || book.title);
   const [submittedQuery, setSubmittedQuery] = useState(book.isbn13 || book.title);
   const [provider, setProvider] = useState<'auto' | 'hardcover' | 'openlibrary'>('auto');
@@ -252,6 +254,10 @@ export function MetadataEnrichModal({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['book', book.id] });
       queryClient.invalidateQueries({ queryKey: ['books'] });
+      toast({
+        title: 'Metadata updated',
+        description: `Loaded ${checkedFields.size} field(s) into "${book.title}".`,
+      });
       onClose();
     },
   });

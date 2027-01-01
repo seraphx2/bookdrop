@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MigrationActionDTO } from '@bookdrop/shared';
-import { AlertTriangle, CheckCircle2, FolderSync, Play, RefreshCw } from 'lucide-react';
+import { AlertTriangle, FolderSync, Play, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { useToast } from '../components/ToastProvider';
 
 const KIND_LABELS: Record<MigrationActionDTO['kind'], string> = {
-  strip_calibre_id: 'Strip Calibre (n) Folder IDs',
+  strip_calibre_id: 'Normalize Book Folders (Template & Calibre IDs)',
+  rename_ebook_file: 'Normalize Ebook Filenames',
   merge_author_case: 'Merge Duplicate Author Casing',
   organize_loose_file: 'Organize Loose Root Files',
   convert_to_epub: 'Convert Non-EPUB to EPUB',
@@ -16,6 +18,7 @@ const KIND_LABELS: Record<MigrationActionDTO['kind'], string> = {
 
 export function MigrationPage() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [triggerAbsScan, setTriggerAbsScan] = useState(true);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -33,10 +36,29 @@ export function MigrationPage() {
 
   const execMutation = useMutation({
     mutationFn: () => api.executeMigration([...selected], triggerAbsScan),
-    onSuccess: () => {
+    onSuccess: (res) => {
       void refetch();
       queryClient.invalidateQueries({ queryKey: ['books'] });
       queryClient.invalidateQueries({ queryKey: ['activity'] });
+      toast({
+        title: `Migration complete (${res.succeeded}/${res.executed} succeeded)`,
+        description: [
+          res.failed > 0 ? `${res.failed} failed` : null,
+          res.backupDir ? `Backup: ${res.backupDir}` : null,
+          res.absScanTriggered ? 'ABS scan triggered' : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        tone: res.failed > 0 ? 'warning' : 'success',
+        durationMs: 6000,
+      });
+    },
+    onError: (err) => {
+      toast({
+        title: 'Migration failed',
+        description: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      });
     },
   });
 
@@ -103,8 +125,9 @@ export function MigrationPage() {
 
       {plan && (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5 text-center">
-            <MiniCount label="Strip (n)" count={plan.summary.stripCalibreId} />
+          <div className="grid grid-cols-2 md:grid-cols-7 gap-2.5 text-center">
+            <MiniCount label="Folders" count={plan.summary.stripCalibreId} />
+            <MiniCount label="Filenames" count={plan.summary.renameEbookFile} />
             <MiniCount label="Author Case" count={plan.summary.mergeAuthorCase} />
             <MiniCount label="Loose Files" count={plan.summary.organizeLooseFile} />
             <MiniCount label="Convert EPUB" count={plan.summary.convertToEpub} />
@@ -137,24 +160,6 @@ export function MigrationPage() {
               {execMutation.isPending ? 'Executing...' : `Execute ${selected.size} Actions`}
             </button>
           </div>
-
-          {execMutation.data && (
-            <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-200 space-y-1">
-              <div className="font-semibold flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                Executed {execMutation.data.executed} actions: {execMutation.data.succeeded}{' '}
-                succeeded, {execMutation.data.failed} failed.
-              </div>
-              {execMutation.data.backupDir && (
-                <div className="text-xs font-mono text-emerald-300/90">
-                  Backup folder: {execMutation.data.backupDir}
-                </div>
-              )}
-              {execMutation.data.absScanTriggered && (
-                <div className="text-xs text-emerald-300">Audiobookshelf scan triggered.</div>
-              )}
-            </div>
-          )}
 
           {plan.actions.length === 0 ? (
             <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-10 text-center text-slate-400 text-sm">

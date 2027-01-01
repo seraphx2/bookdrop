@@ -3,9 +3,11 @@ import { Activity, RefreshCw, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import { useToast } from '../components/ToastProvider';
 
 export function ActivityPage() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [tab, setTab] = useState<'downloads' | 'events'>('downloads');
 
   const { data: downloads = [] } = useQuery({
@@ -22,11 +24,16 @@ export function ActivityPage() {
 
   const pollMutation = useMutation({
     mutationFn: api.pollDownloads,
-    onSuccess: () => {
+    onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['downloads'] });
       queryClient.invalidateQueries({ queryKey: ['books'] });
       queryClient.invalidateQueries({ queryKey: ['stats'] });
       queryClient.invalidateQueries({ queryKey: ['activity'] });
+      toast({
+        title: 'Polled qBittorrent',
+        description: `Checked ${res.checked} active download(s), imported ${res.imported}.`,
+        tone: 'info',
+      });
     },
   });
 
@@ -35,6 +42,14 @@ export function ActivityPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['downloads'] });
       queryClient.invalidateQueries({ queryKey: ['books'] });
+      toast({ title: 'Import succeeded' });
+    },
+    onError: (err) => {
+      toast({
+        title: 'Retry failed',
+        description: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      });
     },
   });
 

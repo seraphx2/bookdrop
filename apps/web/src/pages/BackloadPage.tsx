@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, HardDriveDownload, Link2, RefreshCw, ShieldCheck, Sparkles, XCircle } from 'lucide-react';
+import { HardDriveDownload, Link2, RefreshCw, ShieldCheck, Sparkles, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { api, formatBytes } from '../api';
+import { useToast } from '../components/ToastProvider';
 
 export function BackloadPage() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [enrichOnline, setEnrichOnline] = useState(false);
   const [linkingId, setLinkingId] = useState<number | null>(null);
   const [linkTitle, setLinkTitle] = useState('');
@@ -31,29 +33,47 @@ export function BackloadPage() {
   const scanMutation = useMutation({
     mutationFn: (mediaType: 'all' | 'ebook' | 'audiobook') =>
       api.scanLibrary(mediaType, enrichOnline),
-    onSuccess: () => {
+    onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['books'] });
       queryClient.invalidateQueries({ queryKey: ['stats'] });
       queryClient.invalidateQueries({ queryKey: ['unmatched'] });
+      toast({
+        title: 'Scan complete',
+        description: `Scanned ${res.scannedFolders} folders · ${res.importedOrUpdated} indexed · ${res.unmatchedQueued} unmatched.`,
+        tone: res.errors.length ? 'warning' : 'success',
+      });
+    },
+    onError: (err) => {
+      toast({
+        title: 'Scan failed',
+        description: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      });
     },
   });
 
   const verifyMutation = useMutation({
     mutationFn: api.verifyLibrary,
-    onSuccess: () => {
+    onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['books'] });
       queryClient.invalidateQueries({ queryKey: ['stats'] });
+      toast({
+        title: 'Disk verification complete',
+        description: `${res.present} present, ${res.missing} missing out of ${res.checked} tracked files.`,
+        tone: res.missing > 0 ? 'warning' : 'success',
+      });
     },
   });
 
   const linkMutation = useMutation({
     mutationFn: ({ id, title, authorName }: { id: number; title: string; authorName: string }) =>
       api.linkUnmatched(id, { title, authorName }),
-    onSuccess: () => {
+    onSuccess: (_res, vars) => {
       setLinkingId(null);
       queryClient.invalidateQueries({ queryKey: ['unmatched'] });
       queryClient.invalidateQueries({ queryKey: ['books'] });
       queryClient.invalidateQueries({ queryKey: ['stats'] });
+      toast({ title: `Linked "${vars.title}"` });
     },
   });
 
@@ -123,32 +143,6 @@ export function BackloadPage() {
             Verify Files on Disk
           </button>
         </div>
-
-        {scanMutation.data && (
-          <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-300 space-y-1">
-            <div className="font-medium flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4" /> Scan Complete
-            </div>
-            <div className="text-xs text-emerald-200/90">
-              Scanned {scanMutation.data.scannedFolders} folders · Indexed/Updated{' '}
-              {scanMutation.data.importedOrUpdated} · Queued Unmatched{' '}
-              {scanMutation.data.unmatchedQueued} · Loose Root Files{' '}
-              {scanMutation.data.looseFilesFlagged}
-            </div>
-            {scanMutation.data.errors.length > 0 && (
-              <div className="text-xs text-rose-300 mt-1">
-                Errors: {scanMutation.data.errors.join('; ')}
-              </div>
-            )}
-          </div>
-        )}
-
-        {verifyMutation.data && (
-          <div className="p-3 rounded-lg bg-sky-500/10 border border-sky-500/30 text-xs text-sky-300">
-            Verified {verifyMutation.data.checked} tracked files: {verifyMutation.data.present}{' '}
-            present, {verifyMutation.data.missing} missing on disk.
-          </div>
-        )}
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3">
