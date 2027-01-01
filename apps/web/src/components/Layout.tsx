@@ -34,7 +34,7 @@ export function Layout() {
   ];
 
   return (
-    <div className="min-h-screen flex bg-slate-950 text-slate-100">
+    <div className="h-screen overflow-hidden flex bg-slate-950 text-slate-100">
       <aside className="w-64 shrink-0 border-r border-slate-800/80 bg-slate-900/60 flex flex-col">
         <div className="px-5 py-5 border-b border-slate-800/80 flex items-center gap-3">
           <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
