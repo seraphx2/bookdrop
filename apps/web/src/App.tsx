@@ -20,11 +20,13 @@ export function App() {
         <Route path="/settings" element={<SettingsLayout />}>
           <Route index element={<SettingsPage />} />
           <Route path="import" element={<BackloadPage />} />
-          <Route path="migration" element={<MigrationPage />} />
+          <Route path="organize" element={<MigrationPage mode="organize" />} />
+          <Route path="calibre" element={<MigrationPage mode="calibre" />} />
+          <Route path="migration" element={<Navigate to="/settings/organize" replace />} />
         </Route>
         {/* Keep legacy routes redirecting cleanly */}
         <Route path="/backload" element={<Navigate to="/settings/import" replace />} />
-        <Route path="/migration" element={<Navigate to="/settings/migration" replace />} />
+        <Route path="/migration" element={<Navigate to="/settings/organize" replace />} />
       </Route>
     </Routes>
   );

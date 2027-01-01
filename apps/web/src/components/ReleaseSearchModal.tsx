@@ -1,6 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MediaType, ReleaseSearchResult } from '@bookdrop/shared';
-import { ChevronDown, ChevronRight, Download, Filter, RefreshCw, Search, X } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Filter,
+  FolderInput,
+  HardDriveDownload,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { api, formatBytes } from '../api';
 import { useToast } from './ToastProvider';
@@ -48,6 +58,46 @@ export function ReleaseSearchModal({
         query: submittedQuery,
         bypassCache,
       }),
+  });
+
+  // Quietly check local qBittorrent for an already-seeding copy so we don't re-download it
+  const { data: qbitData } = useQuery({
+    queryKey: ['qbit-matches-banner', bookId, mediaType],
+    queryFn: () => api.getQbitMatches(bookId!, { mediaType, allCategories: true }),
+    enabled: Boolean(bookId),
+    retry: false,
+  });
+
+  const seedingMatch = useMemo(
+    () =>
+      (qbitData?.matches ?? []).find(
+        (m) => m.isCompleted && (m.previouslyGrabbed || m.score >= 45)
+      ) ?? null,
+    [qbitData?.matches]
+  );
+
+  const localImportMutation = useMutation({
+    mutationFn: (hash: string) => api.importFromQbit(bookId!, { hash, mediaType }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['book', bookId] });
+      queryClient.invalidateQueries({ queryKey: ['books'] });
+      queryClient.invalidateQueries({ queryKey: ['stats'] });
+      queryClient.invalidateQueries({ queryKey: ['downloads'] });
+      toast({
+        title: 'Imported directly from download client',
+        description: `Imported to ${res.destDir} without re-downloading.`,
+        tone: 'success',
+        durationMs: 6000,
+      });
+      onClose();
+    },
+    onError: (err) => {
+      toast({
+        title: 'Local import failed',
+        description: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      });
+    },
   });
 
   const { matchedReleases, filteredOutReleases } = useMemo(() => {
@@ -181,7 +231,7 @@ export function ReleaseSearchModal({
       <div className="bg-slate-900 border border-slate-700/80 rounded-xl w-full max-w-5xl max-h-[88vh] flex flex-col shadow-2xl">
         <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-4">
           <div>
-            <h2 className="text-lg font-semibold">Interactive Release Search (Prowlarr / MAM)</h2>
+            <h2 className="text-lg font-semibold">Interactive Release Search</h2>
             <p className="text-xs text-slate-400">
               {bookTitle} — {authorName}
             </p>
@@ -195,6 +245,31 @@ export function ReleaseSearchModal({
         </div>
 
         <div className="p-4 border-b border-slate-800 space-y-3">
+          {seedingMatch && (
+            <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <HardDriveDownload className="w-4 h-4 text-emerald-400 shrink-0" />
+                <div className="min-w-0">
+                  <span className="font-semibold text-emerald-300">
+                    Already in download client:
+                  </span>{' '}
+                  <span className="text-slate-100 break-words">{seedingMatch.name}</span>
+                  <span className="text-slate-400 ml-1.5">
+                    ({formatBytes(seedingMatch.size)})
+                  </span>
+                </div>
+              </div>
+              <button
+                disabled={localImportMutation.isPending}
+                onClick={() => localImportMutation.mutate(seedingMatch.hash)}
+                className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-xs font-medium text-white inline-flex items-center gap-1.5"
+              >
+                <FolderInput className="w-3.5 h-3.5" />
+                {localImportMutation.isPending ? 'Importing...' : '1-Click Import'}
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-3">
             <div className="inline-flex rounded-lg bg-slate-950 p-1 border border-slate-800">
               <button

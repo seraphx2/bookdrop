@@ -55,7 +55,8 @@ export class MigrationService {
 
     const summary = {
       stripCalibreId: actions.filter((a) => a.kind === 'strip_calibre_id').length,
-      renameEbookFile: actions.filter((a) => a.kind === 'rename_ebook_file').length,
+      renameFolder: actions.filter((a) => a.kind === 'rename_folder').length,
+      renameFile: actions.filter((a) => a.kind === 'rename_file').length,
       mergeAuthorCase: actions.filter((a) => a.kind === 'merge_author_case').length,
       organizeLooseFile: actions.filter((a) => a.kind === 'organize_loose_file').length,
       cleanupCalibreArtifact: actions.filter((a) => a.kind === 'cleanup_calibre_artifact').length,
@@ -88,6 +89,7 @@ export class MigrationService {
       if (mediaType === 'ebook' && CALIBRE_ROOT_ARTIFACTS.has(entry.name)) {
         actions.push({
           id: makeActionId('cleanup_calibre_artifact', fullPath),
+          category: 'calibre',
           kind: 'cleanup_calibre_artifact',
           mediaType,
           sourcePath: fullPath,
@@ -110,6 +112,7 @@ export class MigrationService {
           const targetPath = path.join(rootDir, author, title, entry.name);
           actions.push({
             id: makeActionId('organize_loose_file', fullPath),
+            category: 'organize',
             kind: 'organize_loose_file',
             mediaType,
             sourcePath: fullPath,
@@ -144,6 +147,7 @@ export class MigrationService {
           const dst = path.join(rootDir, canonical);
           actions.push({
             id: makeActionId('merge_author_case', src),
+            category: 'organize',
             kind: 'merge_author_case',
             mediaType,
             sourcePath: src,
@@ -164,12 +168,9 @@ export class MigrationService {
         if (!bookEntry.isDirectory() || bookEntry.name.startsWith('.')) continue;
         const bookDir = path.join(authorDir, bookEntry.name);
 
-        // Normalize ebook folder name (strips Calibre (123) IDs & enforces ebookFolderTemplate)
+        // Read folder metadata (ABS metadata.json -> Calibre metadata.opf -> folder name)
         const { cleanName, calibreId } = stripCalibreId(bookEntry.name);
-        let meta =
-          mediaType === 'ebook'
-            ? await parseAbsMetadataJson(path.join(bookDir, 'metadata.json'))
-            : null;
+        let meta = await parseAbsMetadataJson(path.join(bookDir, 'metadata.json'));
         if (mediaType === 'ebook' && !meta) {
           try {
             const opfXml = await fs.readFile(path.join(bookDir, 'metadata.opf'), 'utf8');
@@ -181,33 +182,39 @@ export class MigrationService {
 
         const bookTemplateVars = {
           authorName: meta?.authors[0] || authorName,
-          title: meta?.title || (calibreId ? cleanName : bookEntry.name),
+          title: meta?.title || cleanName,
           seriesName: meta?.seriesName ?? null,
           seriesPosition: meta?.seriesPosition ?? null,
           publishedYear: meta?.publishedYear ?? null,
         };
 
-        if (mediaType === 'ebook') {
-          const folderTemplate =
-            this.settings.get().ebookFolderTemplate || '{Author}/{Title} ({Year})';
-          const renderedRel = renderFolderTemplate(folderTemplate, bookTemplateVars);
-          const targetDir = path.join(rootDir, renderedRel);
-          if (targetDir.toLowerCase() !== bookDir.toLowerCase()) {
-            const displayTarget = renderedRel.replace(/\\/g, '/');
-            const collision = await pathExists(targetDir);
-            actions.push({
-              id: makeActionId('strip_calibre_id', bookDir),
-              kind: 'strip_calibre_id',
-              mediaType,
-              sourcePath: bookDir,
-              targetPath: targetDir,
-              description: `Rename folder "${authorName}/${bookEntry.name}" → "${displayTarget}"`,
-              safeByDefault: !collision,
-              warning: collision
-                ? `Target folder "${displayTarget}" already exists; review before merging.`
-                : undefined,
-            });
-          }
+        const cfg = this.settings.get();
+        const folderTemplate =
+          mediaType === 'ebook'
+            ? cfg.ebookFolderTemplate || '{Author}/{Title} ({Year})'
+            : cfg.audiobookFolderTemplate || '{Author}/{Title} ({Year})';
+        const renderedRel = renderFolderTemplate(folderTemplate, bookTemplateVars);
+        const targetDir = path.join(rootDir, renderedRel);
+
+        if (targetDir.toLowerCase() !== bookDir.toLowerCase()) {
+          const isCalibreStrip = mediaType === 'ebook' && Boolean(calibreId);
+          const kind = isCalibreStrip ? 'strip_calibre_id' : 'rename_folder';
+          const category = isCalibreStrip ? 'calibre' : 'organize';
+          const displayTarget = renderedRel.replace(/\\/g, '/');
+          const collision = await pathExists(targetDir);
+          actions.push({
+            id: makeActionId(kind, bookDir),
+            category,
+            kind,
+            mediaType,
+            sourcePath: bookDir,
+            targetPath: targetDir,
+            description: `Rename ${mediaType} folder "${authorName}/${bookEntry.name}" → "${displayTarget}"`,
+            safeByDefault: !collision,
+            warning: collision
+              ? `Target folder "${displayTarget}" already exists; review before merging.`
+              : undefined,
+          });
         }
 
         // Inspect files inside the book folder
@@ -218,8 +225,7 @@ export class MigrationService {
 
         // Normalize ebook filename(s) inside the folder to match ebookFileTemplate
         if (mediaType === 'ebook') {
-          const fileTemplate =
-            this.settings.get().ebookFileTemplate || '{Author} - {Title} ({Year})';
+          const fileTemplate = cfg.ebookFileTemplate || '{Author} - {Title} ({Year})';
           const expectedStem = renderFileTemplate(fileTemplate, bookTemplateVars);
 
           const epubFiles = fileNames.filter((n) => n.toLowerCase().endsWith('.epub'));
@@ -232,12 +238,13 @@ export class MigrationService {
               const collision =
                 currentName.toLowerCase() !== targetName.toLowerCase() && (await pathExists(dstFile));
               actions.push({
-                id: makeActionId('rename_ebook_file', srcFile),
-                kind: 'rename_ebook_file',
+                id: makeActionId('rename_file', srcFile),
+                category: 'organize',
+                kind: 'rename_file',
                 mediaType,
                 sourcePath: srcFile,
                 targetPath: dstFile,
-                description: `Rename file "${currentName}" → "${targetName}"`,
+                description: `Rename ebook "${currentName}" → "${targetName}"`,
                 safeByDefault: !collision,
                 warning: collision
                   ? `Target file "${targetName}" already exists in this folder.`
@@ -246,7 +253,7 @@ export class MigrationService {
             }
           }
 
-          if (this.settings.get().keepOriginalEpubBackup) {
+          if (cfg.keepOriginalEpubBackup) {
             const backupFiles = fileNames.filter((n) => n.toLowerCase().endsWith('.original_epub'));
             if (backupFiles.length === 1) {
               const currentBackup = backupFiles[0];
@@ -258,8 +265,9 @@ export class MigrationService {
                   currentBackup.toLowerCase() !== targetBackup.toLowerCase() &&
                   (await pathExists(dstBackup));
                 actions.push({
-                  id: makeActionId('rename_ebook_file', srcBackup),
-                  kind: 'rename_ebook_file',
+                  id: makeActionId('rename_file', srcBackup),
+                  category: 'organize',
+                  kind: 'rename_file',
                   mediaType,
                   sourcePath: srcBackup,
                   targetPath: dstBackup,
@@ -267,6 +275,76 @@ export class MigrationService {
                   safeByDefault: !collision,
                   warning: collision
                     ? `Target backup "${targetBackup}" already exists in this folder.`
+                    : undefined,
+                });
+              }
+            }
+          }
+        } else if (mediaType === 'audiobook') {
+          const audioFiles = fileNames
+            .filter((n) => AUDIO_EXTS.has(path.extname(n).toLowerCase()))
+            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+
+          if (audioFiles.length === 1) {
+            const currentName = audioFiles[0];
+            const ext = path.extname(currentName).toLowerCase();
+            const expectedStem = renderFileTemplate(
+              cfg.audiobookFileTemplate || '{Author} - {Title} ({Year})',
+              bookTemplateVars
+            );
+            const targetName = `${expectedStem}${ext}`;
+            if (currentName !== targetName) {
+              const srcFile = path.join(bookDir, currentName);
+              const dstFile = path.join(bookDir, targetName);
+              const collision =
+                currentName.toLowerCase() !== targetName.toLowerCase() && (await pathExists(dstFile));
+              actions.push({
+                id: makeActionId('rename_file', srcFile),
+                category: 'organize',
+                kind: 'rename_file',
+                mediaType,
+                sourcePath: srcFile,
+                targetPath: dstFile,
+                description: `Rename audiobook "${currentName}" → "${targetName}"`,
+                safeByDefault: !collision,
+                warning: collision
+                  ? `Target file "${targetName}" already exists in this folder.`
+                  : undefined,
+              });
+            }
+          } else if (audioFiles.length > 1 && (cfg.audiobookMultiFileTemplate ?? '').trim()) {
+            const multiTemplate = cfg.audiobookMultiFileTemplate.trim();
+            const padWidth = Math.max(2, String(audioFiles.length).length);
+            const partTotal = String(audioFiles.length).padStart(padWidth, '0');
+
+            for (let i = 0; i < audioFiles.length; i++) {
+              const currentName = audioFiles[i];
+              const ext = path.extname(currentName).toLowerCase();
+              const part = String(i + 1).padStart(padWidth, '0');
+              const expectedStem = renderFileTemplate(multiTemplate, {
+                ...bookTemplateVars,
+                part,
+                partTotal,
+                originalName: path.basename(currentName, ext),
+              });
+              const targetName = `${expectedStem}${ext}`;
+              if (currentName !== targetName) {
+                const srcFile = path.join(bookDir, currentName);
+                const dstFile = path.join(bookDir, targetName);
+                const collision =
+                  currentName.toLowerCase() !== targetName.toLowerCase() &&
+                  (await pathExists(dstFile));
+                actions.push({
+                  id: makeActionId('rename_file', srcFile),
+                  category: 'organize',
+                  kind: 'rename_file',
+                  mediaType,
+                  sourcePath: srcFile,
+                  targetPath: dstFile,
+                  description: `Rename audiobook part "${currentName}" → "${targetName}"`,
+                  safeByDefault: !collision,
+                  warning: collision
+                    ? `Target file "${targetName}" already exists in this folder.`
                     : undefined,
                 });
               }
@@ -280,9 +358,10 @@ export class MigrationService {
           const ext = path.extname(lower);
 
           if (mediaType === 'ebook') {
-            if (lower.endsWith('.original_epub') && !this.settings.get().keepOriginalEpubBackup) {
+            if (lower.endsWith('.original_epub') && !cfg.keepOriginalEpubBackup) {
               actions.push({
                 id: makeActionId('cleanup_calibre_artifact', fullFile),
+                category: 'calibre',
                 kind: 'cleanup_calibre_artifact',
                 mediaType,
                 sourcePath: fullFile,
@@ -293,6 +372,7 @@ export class MigrationService {
             } else if (lower === 'metadata.opf' && hasAbsJson) {
               actions.push({
                 id: makeActionId('cleanup_calibre_artifact', fullFile),
+                category: 'calibre',
                 kind: 'cleanup_calibre_artifact',
                 mediaType,
                 sourcePath: fullFile,
@@ -303,6 +383,7 @@ export class MigrationService {
             } else if (AUDIO_EXTS.has(ext)) {
               actions.push({
                 id: makeActionId('flag_stray_file', fullFile),
+                category: 'organize',
                 kind: 'flag_stray_file',
                 mediaType,
                 sourcePath: fullFile,
@@ -328,6 +409,7 @@ export class MigrationService {
             );
             actions.push({
               id: makeActionId('convert_to_epub', srcFile),
+              category: 'organize',
               kind: 'convert_to_epub',
               mediaType,
               sourcePath: srcFile,
@@ -357,8 +439,9 @@ export class MigrationService {
     const order: Record<MigrationActionDTO['kind'], number> = {
       convert_to_epub: 1,
       cleanup_calibre_artifact: 2,
-      rename_ebook_file: 2,
+      rename_file: 2,
       strip_calibre_id: 3,
+      rename_folder: 3,
       organize_loose_file: 4,
       merge_author_case: 5,
       flag_stray_file: 99,
@@ -412,7 +495,7 @@ export class MigrationService {
             ok: true,
             message: `Moved to ${action.targetPath}`,
           });
-        } else if (action.kind === 'rename_ebook_file' && action.targetPath) {
+        } else if (action.kind === 'rename_file' && action.targetPath) {
           const sameCaseInsensitive =
             action.sourcePath.toLowerCase() === action.targetPath.toLowerCase();
           if (!sameCaseInsensitive && (await pathExists(action.targetPath))) {
@@ -424,7 +507,10 @@ export class MigrationService {
             ok: true,
             message: `Renamed to ${path.basename(action.targetPath)}`,
           });
-        } else if (action.kind === 'strip_calibre_id' && action.targetPath) {
+        } else if (
+          (action.kind === 'strip_calibre_id' || action.kind === 'rename_folder') &&
+          action.targetPath
+        ) {
           if (await pathExists(action.targetPath)) {
             throw new Error(`Target already exists: ${action.targetPath}`);
           }
@@ -432,14 +518,15 @@ export class MigrationService {
           await fs.rename(action.sourcePath, action.targetPath);
 
           // Update tracked book_files relative_path if present in DB
-          const oldRel = path.relative(cfg.ebooksDir, action.sourcePath).replace(/\\/g, '/');
-          const newRel = path.relative(cfg.ebooksDir, action.targetPath).replace(/\\/g, '/');
+          const root = action.mediaType === 'ebook' ? cfg.ebooksDir : cfg.audiobooksDir;
+          const oldRel = path.relative(root, action.sourcePath).replace(/\\/g, '/');
+          const newRel = path.relative(root, action.targetPath).replace(/\\/g, '/');
           this.db.db
             .prepare(
               `UPDATE book_files SET relative_path = ?, last_verified_at = datetime('now')
-               WHERE media_type = 'ebook' AND relative_path = ?`
+               WHERE media_type = ? AND relative_path = ?`
             )
-            .run(newRel, oldRel);
+            .run(newRel, action.mediaType, oldRel);
 
           results.push({
             actionId: action.id,

@@ -8,10 +8,11 @@ import {
   MediaTypeSchema,
   PartialSettingsSchema,
   type HealthDTO,
+  type QbitMatchDTO,
 } from '@bookdrop/shared';
 import { AbsClient } from './clients/absClient.js';
 import { ProwlarrClient } from './clients/prowlarrClient.js';
-import { QbitClient } from './clients/qbitClient.js';
+import { isQbitTorrentCompleted, QbitClient } from './clients/qbitClient.js';
 import { envConfig } from './config.js';
 import { BookdropDatabase } from './db/database.js';
 import { DownloadMonitor } from './jobs/downloadMonitor.js';
@@ -298,6 +299,222 @@ export async function createApp(options?: { dbPath?: string; startMonitor?: bool
     } catch (err) {
       return reply.code(404).send({ error: err instanceof Error ? err.message : String(err) });
     }
+  });
+
+  // Local qBittorrent Search & 1-Click Re-import (zero indexer traffic)
+  app.get('/api/books/:id/qbit-matches', async (req, reply) => {
+    const id = Number.parseInt((req.params as { id: string }).id, 10);
+    const book = db.getBookById(id);
+    if (!book) return reply.code(404).send({ error: 'Book not found' });
+
+    const cfg = settings.get();
+    if (!cfg.qbitUrl) {
+      return reply.code(400).send({ error: 'qBittorrent is not configured in Settings.' });
+    }
+
+    const query = req.query as {
+      mediaType?: string;
+      q?: string;
+      allCategories?: string;
+      showAll?: string;
+    };
+    const mediaType = query.mediaType ? MediaTypeSchema.parse(query.mediaType) : undefined;
+    const filterQ = (query.q ?? '').trim();
+    const allCategories = query.allCategories !== 'false';
+    const showAll = query.showAll === 'true';
+
+    const categoryFilter =
+      !allCategories && mediaType
+        ? mediaType === 'ebook'
+          ? cfg.qbitEbookCategory
+          : cfg.qbitAudiobookCategory
+        : undefined;
+
+    const torrents = await qbit.listTorrents(categoryFilter);
+
+    const knownRows = db.db
+      .prepare(
+        `SELECT DISTINCT LOWER(qbit_hash) AS h FROM downloads WHERE book_id = ? AND qbit_hash IS NOT NULL`
+      )
+      .all(id) as Array<{ h: string }>;
+    const knownHashes = new Set(knownRows.map((r) => r.h));
+
+    const STOP_WORDS = new Set(['the', 'of', 'and', 'a', 'an', 'to', 'in', 'on', 'for', 'by', 'at']);
+    const normalizeTokens = (text: string) =>
+      text
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
+
+    const normTitle = book.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const titleTokens = normalizeTokens(book.title);
+    const authorLast =
+      book.authorName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .pop() ?? '';
+    const filterTokens = filterQ ? normalizeTokens(filterQ) : [];
+
+    const EBOOK_NAME_RE = /\.(epub|azw3|mobi|pdf|cbz|cbr|kf8|fb2|lit)$/i;
+    const AUDIO_NAME_RE = /\.(m4b|mp3|m4a|flac|opus|ogg|aac)$/i;
+    const EBOOK_CAT_RE = /^(ebooks?|books?)$/i;
+    const AUDIO_CAT_RE = /^(audiobooks?|audio)$/i;
+
+    const matches: QbitMatchDTO[] = [];
+
+    for (const t of torrents) {
+      const hay = `${t.name} ${t.category} ${t.tags}`.toLowerCase();
+      const hayNorm = hay.replace(/[^a-z0-9]+/g, ' ');
+
+      if (filterTokens.length > 0 && !filterTokens.every((tok) => hayNorm.includes(tok))) {
+        continue;
+      }
+
+      const previouslyGrabbed = knownHashes.has(t.hash.toLowerCase());
+
+      // Filter out obvious opposite-media-type torrents unless user explicitly clicked "Browse all"
+      if (!showAll && mediaType && !previouslyGrabbed) {
+        const catLower = t.category.trim().toLowerCase();
+        const isObviousEbook =
+          EBOOK_NAME_RE.test(t.name) ||
+          (cfg.qbitEbookCategory && catLower === cfg.qbitEbookCategory.toLowerCase()) ||
+          EBOOK_CAT_RE.test(catLower);
+        const isObviousAudio =
+          AUDIO_NAME_RE.test(t.name) ||
+          (cfg.qbitAudiobookCategory && catLower === cfg.qbitAudiobookCategory.toLowerCase()) ||
+          AUDIO_CAT_RE.test(catLower);
+
+        if (mediaType === 'audiobook' && isObviousEbook && !isObviousAudio) continue;
+        if (mediaType === 'ebook' && isObviousAudio && !isObviousEbook) continue;
+      }
+
+      let score = 0;
+      let hasTitleMatch = false;
+      const matchReasons: string[] = [];
+
+      if (previouslyGrabbed) {
+        score += 100;
+        matchReasons.push('Previously grabbed by Bookdrop');
+      }
+
+      if (normTitle.length >= 3 && hayNorm.includes(normTitle)) {
+        score += 45;
+        hasTitleMatch = true;
+        matchReasons.push('Exact title match');
+      } else if (titleTokens.length > 0) {
+        const hitCount = titleTokens.filter((tok) => hayNorm.includes(tok)).length;
+        const ratio = hitCount / titleTokens.length;
+        if (ratio >= 0.6) {
+          score += Math.round(30 * ratio);
+          hasTitleMatch = true;
+          matchReasons.push(`Title match (${hitCount}/${titleTokens.length})`);
+        }
+      }
+
+      if (authorLast.length >= 3 && hayNorm.includes(authorLast)) {
+        score += 20;
+        matchReasons.push('Author match');
+      }
+
+      const preferredCategory =
+        mediaType === 'ebook'
+          ? cfg.qbitEbookCategory
+          : mediaType === 'audiobook'
+            ? cfg.qbitAudiobookCategory
+            : '';
+      if (preferredCategory && t.category.toLowerCase() === preferredCategory.toLowerCase()) {
+        score += 10;
+        matchReasons.push(`Category: ${t.category}`);
+      } else if (
+        (mediaType === 'ebook' && (EBOOK_NAME_RE.test(t.name) || EBOOK_CAT_RE.test(t.category.trim()))) ||
+        (mediaType === 'audiobook' && (AUDIO_NAME_RE.test(t.name) || AUDIO_CAT_RE.test(t.category.trim())))
+      ) {
+        score += 8;
+      }
+
+      const completed = isQbitTorrentCompleted(t);
+      if (completed) score += 5;
+
+      // By default (no manual filter & not browsing all), require a title match or previously grabbed hash
+      if (!showAll && filterTokens.length === 0 && !previouslyGrabbed && !hasTitleMatch) {
+        continue;
+      }
+
+      const rawPath = t.content_path || t.save_path;
+      matches.push({
+        hash: t.hash,
+        name: t.name,
+        category: t.category,
+        state: t.state,
+        progress: t.progress,
+        isCompleted: completed,
+        size: t.size,
+        contentPath: rawPath,
+        mappedPath: settings.mapRemotePath(rawPath),
+        addedOn: t.added_on,
+        previouslyGrabbed,
+        score,
+        matchReasons,
+      });
+    }
+
+    matches.sort((a, b) => b.score - a.score || b.addedOn - a.addedOn);
+
+    return {
+      totalInQbit: torrents.length,
+      matches: matches.slice(0, 75),
+    };
+  });
+
+  const ImportFromQbitSchema = z.object({
+    hash: z.string().min(1),
+    mediaType: MediaTypeSchema,
+  });
+
+  app.post('/api/books/:id/import-from-qbit', async (req, reply) => {
+    const id = Number.parseInt((req.params as { id: string }).id, 10);
+    const book = db.getBookById(id);
+    if (!book) return reply.code(404).send({ error: 'Book not found' });
+
+    const body = ImportFromQbitSchema.parse(req.body);
+    const torrent = await qbit.getTorrentByHash(body.hash);
+    if (!torrent) {
+      return reply.code(404).send({ error: 'Torrent not found in qBittorrent.' });
+    }
+    if (!isQbitTorrentCompleted(torrent)) {
+      return reply
+        .code(400)
+        .send({ error: `Torrent is not finished downloading yet (${Math.round(torrent.progress * 100)}%).` });
+    }
+
+    const rawPath = torrent.content_path || torrent.save_path;
+    const downloadId = db.createDownload({
+      bookId: book.id,
+      mediaType: body.mediaType,
+      indexerName: 'qBittorrent (Local)',
+      releaseTitle: torrent.name,
+      infoHash: torrent.hash,
+      qbitHash: torrent.hash,
+      qbitCategory: torrent.category || null,
+      status: 'completed',
+    });
+
+    db.updateDownload(downloadId, {
+      progress: 1,
+      sourcePath: rawPath,
+    });
+
+    const result = await importer.importDownload(downloadId, rawPath);
+    return {
+      ok: true,
+      downloadId,
+      destDir: result.destDir,
+      book: db.getBookById(book.id),
+    };
   });
 
   const CreateBookSchema = z.object({

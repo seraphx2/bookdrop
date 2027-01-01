@@ -183,4 +183,15 @@ export class QbitClient {
     }
     return (await res.json()) as QbitTorrentInfo[];
   }
+
+  public async getTorrentByHash(hash: string): Promise<QbitTorrentInfo | null> {
+    const res = await this.authedFetch(
+      `/api/v2/torrents/info?hashes=${encodeURIComponent(hash.trim())}`
+    );
+    if (!res.ok) {
+      throw new Error(`Failed to fetch qBittorrent torrent: HTTP ${res.status}`);
+    }
+    const list = (await res.json()) as QbitTorrentInfo[];
+    return list[0] ?? null;
+  }
 }

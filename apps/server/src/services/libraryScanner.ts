@@ -44,6 +44,11 @@ const xmlParser = new XMLParser({
 export function stripCalibreId(folderName: string): { cleanName: string; calibreId: string | null } {
   const match = folderName.match(/^(.*?)\s*\((\d+)\)\s*$/);
   if (match && match[1].trim().length > 0) {
+    const num = Number.parseInt(match[2], 10);
+    // Do not treat 4-digit publication years like (2023) as a Calibre database ID
+    if (match[2].length === 4 && num >= 1800 && num <= 2099) {
+      return { cleanName: match[1].trim(), calibreId: null };
+    }
     return { cleanName: match[1].trim(), calibreId: match[2] };
   }
   return { cleanName: folderName.trim(), calibreId: null };

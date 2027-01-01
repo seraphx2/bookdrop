@@ -35,12 +35,7 @@ export function FormatStatusBadge({
   compact?: boolean;
 }) {
   const Icon = mediaType === 'ebook' ? BookOpen : Headphones;
-  const iconColor =
-    status === 'unmonitored'
-      ? 'text-slate-500'
-      : mediaType === 'ebook'
-        ? 'text-fuchsia-400'
-        : 'text-sky-400';
+  const iconColor = mediaType === 'ebook' ? 'text-fuchsia-400' : 'text-sky-400';
   return (
     <span
       className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${STATUS_STYLES[status]}`}

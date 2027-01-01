@@ -39,6 +39,10 @@ describe('Metadata & naming parsers', () => {
       cleanName: 'Children of Time',
       calibreId: '106',
     });
+    expect(stripCalibreId('Children of Memory (2023)')).toEqual({
+      cleanName: 'Children of Memory',
+      calibreId: null,
+    });
     expect(stripCalibreId('False Gods (The Horus Heresy)')).toEqual({
       cleanName: 'False Gods (The Horus Heresy)',
       calibreId: null,
@@ -252,8 +256,8 @@ describe('End-to-end API, Scanner & Migration tool', () => {
       expect(planRes.statusCode).toBe(200);
       const plan = planRes.json();
       expect(plan.summary.stripCalibreId).toBe(1);
-      // Both .epub and .original_epub are proposed for filename normalization
-      expect(plan.summary.renameEbookFile).toBe(2);
+      // .epub, .original_epub, and single-file .m4b audiobook are proposed for filename normalization
+      expect(plan.summary.renameFile).toBe(3);
       expect(plan.summary.organizeLooseFile).toBe(1);
       // keepOriginalEpubBackup defaults to true, so .original_epub is preserved and only metadata.db is flagged
       expect(plan.summary.cleanupCalibreArtifact).toBe(1);
@@ -263,7 +267,7 @@ describe('End-to-end API, Scanner & Migration tool', () => {
         .filter(
           (a: any) =>
             a.kind === 'strip_calibre_id' ||
-            a.kind === 'rename_ebook_file' ||
+            a.kind === 'rename_file' ||
             a.kind === 'cleanup_calibre_artifact'
         )
         .map((a: any) => a.id);
@@ -300,7 +304,8 @@ describe('End-to-end API, Scanner & Migration tool', () => {
       // Re-running migration plan must NOT propose re-renaming folder or files
       const planAfterRes = await ctx.app.inject({ method: 'GET', url: '/api/migration/plan' });
       expect(planAfterRes.json().summary.stripCalibreId).toBe(0);
-      expect(planAfterRes.json().summary.renameEbookFile).toBe(0);
+      expect(planAfterRes.json().summary.renameFolder).toBe(0);
+      expect(planAfterRes.json().summary.renameFile).toBe(0);
 
       // Verify built-in OPDS 1.2 catalog, search, and ebook download
       const opdsRoot = await ctx.app.inject({ method: 'GET', url: '/opds' });
