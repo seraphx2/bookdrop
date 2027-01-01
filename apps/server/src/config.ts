@@ -6,7 +6,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..', '..', '..');
 
 export const envConfig = {
-  port: Number.parseInt(process.env.PORT || '8787', 10),
+  port: Number.parseInt(process.env.PORT || '8585', 10),
   host: process.env.HOST || '0.0.0.0',
   nodeEnv: process.env.NODE_ENV || 'development',
   configDir: path.resolve(process.env.CONFIG_DIR || path.join(repoRoot, 'config')),

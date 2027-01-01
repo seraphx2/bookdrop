@@ -21,7 +21,7 @@ Self-hosted **ebook & audiobook** acquisition, conversion, and library manager d
 docker compose up -d --build
 ```
 
-3. Open `http://localhost:8787`, configure **Settings** (Hardcover token, Prowlarr, qBittorrent, Audiobookshelf), and run **Backload & Review** to import your existing libraries.
+3. Open `http://localhost:8585`, configure **Admin → Settings** (Hardcover token, Prowlarr, qBittorrent, Audiobookshelf), and run **Import & Review** to import your existing libraries.
 
 ## Local Development
 
@@ -32,6 +32,6 @@ npm run dev
 ```
 
 - Web UI (Vite dev server): `http://localhost:5173`
-- API server (Fastify): `http://localhost:8787`
+- API server (Fastify): `http://localhost:8585`
 - Tests: `npm test`
 - Production build: `npm run build`

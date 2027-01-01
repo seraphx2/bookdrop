@@ -1,23 +1,22 @@
 services:
   bookdrop:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: bookdrop:latest
     container_name: bookdrop
-    restart: unless-stopped
-    ports:
-      - "8787:8787"
     environment:
-      - TZ=America/New_York
-      - PORT=8787
+      - AUDIOBOOKS_DIR=/media/audiobooks
       - CONFIG_DIR=/config
-      - EBOOKS_DIR=/ebooks
-      - AUDIOBOOKS_DIR=/audiobooks
-      - DOWNLOADS_DIR=/downloads
+      - EBOOKS_DIR=/media/ebooks
+      - PORT=8585
+      - TZ=America/New_York
+    image: ghcr.io/seraphx2/bookdrop:latest
+    ports:
+      - "8585:8585"
+    restart: unless-stopped
     volumes:
       - ./config:/config
-      # Mount your NAS paths so hardlinks work when downloads & libraries share a filesystem:
-      - /path/to/downloads:/downloads
-      - /path/to/ebooks:/ebooks
-      - /path/to/audiobooks:/audiobooks
+      # Mount any top-level media/storage folder(s) you want Bookdrop to access.
+      # Mounting one parent folder (e.g. /media) lets you add/change root folders
+      # and download mappings dynamically in the UI without editing this file:
+      - /path/to/media:/media
+      # If your download client stages on a separate NAS/drive, mount it too and
+      # map it under Admin -> Settings -> qBittorrent -> Remote Path Mappings:
+      # - /path/to/downloads:/downloads
