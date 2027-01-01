@@ -4,6 +4,8 @@ import {
   BookMarked,
   CheckCircle2,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   FolderOpen,
   Plus,
@@ -871,16 +873,35 @@ function Field({
   placeholder?: string;
   type?: string;
 }) {
+  const [revealed, setRevealed] = useState(false);
+  const isSecret = type === 'password';
+  const effectiveType = isSecret ? (revealed ? 'text' : 'password') : type;
+
   return (
     <div>
       <label className="block text-xs font-medium text-slate-400 mb-1">{label}</label>
-      <input
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-indigo-500"
-      />
+      <div className="relative">
+        <input
+          type={effectiveType}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          className={`w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-indigo-500 ${
+            isSecret ? 'pr-9' : ''
+          }`}
+        />
+        {isSecret && (
+          <button
+            type="button"
+            onClick={() => setRevealed((v) => !v)}
+            aria-label={revealed ? 'Hide value' : 'Show value'}
+            title={revealed ? 'Hide' : 'Show'}
+            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-200"
+          >
+            {revealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

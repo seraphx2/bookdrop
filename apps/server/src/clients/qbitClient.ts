@@ -59,6 +59,7 @@ export class QbitClient {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
+        Origin: baseUrl,
         Referer: baseUrl,
       },
       body: body.toString(),
@@ -67,7 +68,11 @@ export class QbitClient {
 
     const text = (await res.text()).trim();
     if (!res.ok || text.toLowerCase().includes('fails')) {
-      throw new Error(`qBittorrent login failed (${res.status}): ${text || res.statusText}`);
+      const hint =
+        res.status === 403
+          ? ' (qBittorrent may have temporarily IP-banned this container after failed logins, or rejected the Origin/Host header — check creds/subnet whitelist and restart qBit to clear bans)'
+          : '';
+      throw new Error(`qBittorrent login failed (${res.status}): ${text || res.statusText}${hint}`);
     }
 
     const setCookie = res.headers.get('set-cookie');
@@ -87,6 +92,7 @@ export class QbitClient {
 
     const headers = new Headers(init?.headers ?? {});
     if (this.cookie) headers.set('Cookie', this.cookie);
+    headers.set('Origin', baseUrl);
     headers.set('Referer', baseUrl);
 
     const res = await fetch(`${baseUrl}${endpoint}`, {
