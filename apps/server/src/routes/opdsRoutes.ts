@@ -106,7 +106,7 @@ function renderBookEntry(book: BookDTO): string {
     .filter(Boolean)
     .join('\n\n');
 
-  const coverHref = `/api/books/${book.id}/cover?v=${encodeURIComponent(book.updatedAt)}`;
+  const coverHref = `/opds/cover/${book.id}?v=${encodeURIComponent(book.updatedAt)}`;
   const downloadHref = `/opds/download/${book.id}`;
 
   return `  <entry>
@@ -360,6 +360,40 @@ export function registerOpdsRoutes(
       entriesXml: ebooks.map(renderBookEntry).join('\n'),
     });
     return reply.type('application/atom+xml;profile=opds-catalog;kind=acquisition; charset=utf-8').send(xml);
+  });
+
+  // Self-contained OPDS cover endpoint (so reverse proxies exposing only /opds/* still serve covers)
+  app.get('/opds/cover/:bookId', async (req, reply) => {
+    if (!(await checkAuth(req, reply))) return;
+    const bookId = Number.parseInt((req.params as { bookId: string }).bookId, 10);
+    const book = db.getBookById(bookId);
+    if (!book) return reply.code(404).send('Book not found');
+
+    if (book.coverUrl) {
+      return reply.redirect(book.coverUrl);
+    }
+
+    const coverNames = [
+      { file: 'cover.jpg', mime: 'image/jpeg' },
+      { file: 'cover.jpeg', mime: 'image/jpeg' },
+      { file: 'cover.png', mime: 'image/png' },
+      { file: 'cover.webp', mime: 'image/webp' },
+    ];
+    for (const f of book.files) {
+      const dir = path.join(f.rootPath, f.relativePath);
+      for (const c of coverNames) {
+        const full = path.join(dir, c.file);
+        if (fs.existsSync(full)) {
+          const bytes = fs.readFileSync(full);
+          return reply
+            .header('Content-Type', c.mime)
+            .header('Cache-Control', 'public, max-age=3600')
+            .send(bytes);
+        }
+      }
+    }
+
+    return reply.code(404).send('No cover available');
   });
 
   // Ebook acquisition / download endpoint
