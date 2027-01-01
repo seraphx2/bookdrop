@@ -3,6 +3,7 @@ import type { MigrationActionDTO } from '@bookdrop/shared';
 import { AlertTriangle, CheckCircle2, FolderSync, Play, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { ConfirmModal } from '../components/ConfirmModal';
 
 const KIND_LABELS: Record<MigrationActionDTO['kind'], string> = {
   strip_calibre_id: 'Strip Calibre (n) Folder IDs',
@@ -17,6 +18,7 @@ export function MigrationPage() {
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [triggerAbsScan, setTriggerAbsScan] = useState(true);
+  const [showConfirm, setShowConfirm] = useState(false);
 
   const { data: plan, isFetching, refetch, error } = useQuery({
     queryKey: ['migration-plan'],
@@ -128,15 +130,7 @@ export function MigrationPage() {
 
             <button
               disabled={selected.size === 0 || execMutation.isPending}
-              onClick={() => {
-                if (
-                  confirm(
-                    `Execute ${selected.size} selected migration action(s)?\n\nCalibre artifacts will be moved to _calibre_backup/ (never permanently deleted).`
-                  )
-                ) {
-                  execMutation.mutate();
-                }
-              }}
+              onClick={() => setShowConfirm(true)}
               className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-sm font-medium inline-flex items-center gap-2"
             >
               <Play className="w-4 h-4" />
@@ -229,6 +223,23 @@ export function MigrationPage() {
             </div>
           )}
         </>
+      )}
+
+      {showConfirm && (
+        <ConfirmModal
+          title="Execute Migration Actions"
+          description={`Run ${selected.size} selected migration action${selected.size === 1 ? '' : 's'} against your library folders?`}
+          details="Calibre artifacts are archived to _calibre_backup/ (never permanently deleted), and existing ABS metadata.json & cover.jpg files are kept inside renamed folders."
+          confirmLabel={`Execute ${selected.size} Action${selected.size === 1 ? '' : 's'}`}
+          tone="success"
+          isPending={execMutation.isPending}
+          onCancel={() => setShowConfirm(false)}
+          onConfirm={() => {
+            execMutation.mutate(undefined, {
+              onSettled: () => setShowConfirm(false),
+            });
+          }}
+        />
       )}
     </div>
   );

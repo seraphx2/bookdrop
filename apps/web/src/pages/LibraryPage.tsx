@@ -292,13 +292,13 @@ export function LibraryPage() {
               <tbody className="divide-y divide-slate-800/60">
                 {books.map((book) => (
                   <tr key={book.id} className="hover:bg-slate-800/35">
-                    <td className="py-2.5 px-4">
-                      <div className="flex items-center gap-3">
+                    <td className="py-2.5 px-4 max-w-sm">
+                      <div className="flex items-center gap-3 min-w-0">
                         <BookCover bookId={book.id} title={book.title} className="w-9 h-13" />
-                        <div>
+                        <div className="min-w-0">
                           <Link
                             to={`/books/${book.id}`}
-                            className="font-medium text-slate-100 hover:text-indigo-300"
+                            className="font-medium text-slate-100 hover:text-indigo-300 leading-snug block break-words"
                           >
                             {book.title}
                           </Link>
@@ -309,18 +309,18 @@ export function LibraryPage() {
                       </div>
                     </td>
                     <td className="py-3 px-3 text-slate-300">{book.authorName}</td>
-                    <td className="py-3 px-3 text-slate-400 text-xs">
+                    <td className="py-3 px-3 text-slate-400 text-xs max-w-[180px]">
                       {book.seriesName
                         ? `${book.seriesName}${book.seriesPosition ? ` #${book.seriesPosition}` : ''}`
                         : '—'}
                     </td>
-                    <td className="py-3 px-3">
+                    <td className="py-3 px-3 whitespace-nowrap">
                       <MetadataPill hardcoverId={book.hardcoverId} openlibraryId={book.openlibraryId} />
                     </td>
-                    <td className="py-3 px-3">
+                    <td className="py-3 px-3 whitespace-nowrap">
                       <FormatStatusBadge mediaType="ebook" status={book.ebookStatus} compact />
                     </td>
-                    <td className="py-3 px-3">
+                    <td className="py-3 px-3 whitespace-nowrap">
                       <FormatStatusBadge mediaType="audiobook" status={book.audiobookStatus} compact />
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">

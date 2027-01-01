@@ -185,21 +185,25 @@ export class MigrationService {
             publishedYear: meta?.publishedYear ?? null,
           });
           const targetDir = path.join(rootDir, renderedRel);
-          const displayTarget = renderedRel.replace(/\\/g, '/');
-          const collision =
-            (await pathExists(targetDir)) && targetDir.toLowerCase() !== bookDir.toLowerCase();
-          actions.push({
-            id: makeActionId('strip_calibre_id', bookDir),
-            kind: 'strip_calibre_id',
-            mediaType,
-            sourcePath: bookDir,
-            targetPath: targetDir,
-            description: `Rename "${authorName}/${bookEntry.name}" → "${displayTarget}"`,
-            safeByDefault: !collision,
-            warning: collision
-              ? `Target folder "${displayTarget}" already exists; review before merging.`
-              : undefined,
-          });
+          // Skip no-op renames (e.g. already migrated to "Title (2023)" where (2023) matched (\d+))
+          if (targetDir.toLowerCase() === bookDir.toLowerCase()) {
+            // Already matches the configured template
+          } else {
+            const displayTarget = renderedRel.replace(/\\/g, '/');
+            const collision = await pathExists(targetDir);
+            actions.push({
+              id: makeActionId('strip_calibre_id', bookDir),
+              kind: 'strip_calibre_id',
+              mediaType,
+              sourcePath: bookDir,
+              targetPath: targetDir,
+              description: `Rename "${authorName}/${bookEntry.name}" → "${displayTarget}"`,
+              safeByDefault: !collision,
+              warning: collision
+                ? `Target folder "${displayTarget}" already exists; review before merging.`
+                : undefined,
+            });
+          }
         }
 
         // Inspect files inside the book folder
