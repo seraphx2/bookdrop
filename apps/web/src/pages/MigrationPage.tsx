@@ -7,7 +7,8 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { useToast } from '../components/ToastProvider';
 
 const KIND_LABELS: Record<MigrationActionDTO['kind'], string> = {
-  strip_calibre_id: 'Strip Calibre (n) Folder IDs',
+  strip_calibre_id: 'Normalize Book Folders (Template & Calibre IDs)',
+  rename_ebook_file: 'Normalize Ebook Filenames',
   merge_author_case: 'Merge Duplicate Author Casing',
   organize_loose_file: 'Organize Loose Root Files',
   convert_to_epub: 'Convert Non-EPUB to EPUB',
@@ -124,8 +125,9 @@ export function MigrationPage() {
 
       {plan && (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5 text-center">
-            <MiniCount label="Strip (n)" count={plan.summary.stripCalibreId} />
+          <div className="grid grid-cols-2 md:grid-cols-7 gap-2.5 text-center">
+            <MiniCount label="Folders" count={plan.summary.stripCalibreId} />
+            <MiniCount label="Filenames" count={plan.summary.renameEbookFile} />
             <MiniCount label="Author Case" count={plan.summary.mergeAuthorCase} />
             <MiniCount label="Loose Files" count={plan.summary.organizeLooseFile} />
             <MiniCount label="Convert EPUB" count={plan.summary.convertToEpub} />

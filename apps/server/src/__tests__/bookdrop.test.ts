@@ -9,7 +9,7 @@ import {
   parseMamTitleMeta,
   scoreRelease,
 } from '../clients/prowlarrClient.js';
-import { renderFolderTemplate, sanitizePathSegment } from '../services/importService.js';
+import { renderFileTemplate, renderFolderTemplate, sanitizePathSegment } from '../services/importService.js';
 import {
   normalizeIsbn,
   parseAbsMetadataJson,
@@ -62,6 +62,31 @@ describe('Metadata & naming parsers', () => {
       isbn10: '0441172717',
       isbn13: null,
     });
+  });
+
+  it('renders single-file and multi-part filename templates cleanly', () => {
+    expect(
+      renderFileTemplate('{Author} - {Title} ({Year})', {
+        authorName: 'Jim Butcher',
+        title: 'Twelve Months',
+        publishedYear: 2026,
+      })
+    ).toBe('Jim Butcher - Twelve Months (2026)');
+    expect(
+      renderFileTemplate('{Author} - {Title} ({Year}) - Part {Part}', {
+        authorName: 'Jim Butcher',
+        title: 'Twelve Months',
+        publishedYear: 2026,
+        part: '01',
+      })
+    ).toBe('Jim Butcher - Twelve Months (2026) - Part 01');
+    expect(
+      renderFileTemplate('{Author} - {Title} ({Year}).{ext}', {
+        authorName: 'Dan Abnett',
+        title: 'Horus Rising',
+        publishedYear: null,
+      })
+    ).toBe('Dan Abnett - Horus Rising');
   });
 
   it('parses Calibre metadata.opf XML', () => {
@@ -227,13 +252,20 @@ describe('End-to-end API, Scanner & Migration tool', () => {
       expect(planRes.statusCode).toBe(200);
       const plan = planRes.json();
       expect(plan.summary.stripCalibreId).toBe(1);
+      // Both .epub and .original_epub are proposed for filename normalization
+      expect(plan.summary.renameEbookFile).toBe(2);
       expect(plan.summary.organizeLooseFile).toBe(1);
       // keepOriginalEpubBackup defaults to true, so .original_epub is preserved and only metadata.db is flagged
       expect(plan.summary.cleanupCalibreArtifact).toBe(1);
 
-      // Execute strip_calibre_id + cleanup_calibre_artifact
+      // Execute folder rename + filename normalization + cleanup_calibre_artifact
       const idsToRun = plan.actions
-        .filter((a: any) => a.kind === 'strip_calibre_id' || a.kind === 'cleanup_calibre_artifact')
+        .filter(
+          (a: any) =>
+            a.kind === 'strip_calibre_id' ||
+            a.kind === 'rename_ebook_file' ||
+            a.kind === 'cleanup_calibre_artifact'
+        )
         .map((a: any) => a.id);
 
       const execRes = await ctx.app.inject({
@@ -247,14 +279,28 @@ describe('End-to-end API, Scanner & Migration tool', () => {
       expect(execBody.succeeded).toBe(idsToRun.length);
       expect(execBody.backupDir).toBeTruthy();
 
-      // Verify clean folder follows default {Author}/{Title} ({Year}) template and metadata.json was preserved!
-      const cleanPath = path.join(ebooksDir, 'Adrian Tchaikovsky', 'Children of Time (2015)', 'metadata.json');
-      const exists = await fs.access(cleanPath).then(() => true).catch(() => false);
-      expect(exists).toBe(true);
+      // Verify clean folder & normalized filenames follow default templates and metadata.json was preserved!
+      const cleanFolder = path.join(ebooksDir, 'Adrian Tchaikovsky', 'Children of Time (2015)');
+      const existsMeta = await fs
+        .access(path.join(cleanFolder, 'metadata.json'))
+        .then(() => true)
+        .catch(() => false);
+      const existsEpub = await fs
+        .access(path.join(cleanFolder, 'Adrian Tchaikovsky - Children of Time (2015).epub'))
+        .then(() => true)
+        .catch(() => false);
+      const existsBackup = await fs
+        .access(path.join(cleanFolder, 'Adrian Tchaikovsky - Children of Time (2015).original_epub'))
+        .then(() => true)
+        .catch(() => false);
+      expect(existsMeta).toBe(true);
+      expect(existsEpub).toBe(true);
+      expect(existsBackup).toBe(true);
 
-      // Re-running migration plan must NOT propose renaming "Children of Time (2015)" to itself
+      // Re-running migration plan must NOT propose re-renaming folder or files
       const planAfterRes = await ctx.app.inject({ method: 'GET', url: '/api/migration/plan' });
       expect(planAfterRes.json().summary.stripCalibreId).toBe(0);
+      expect(planAfterRes.json().summary.renameEbookFile).toBe(0);
 
       // Verify built-in OPDS 1.2 catalog, search, and ebook download
       const opdsRoot = await ctx.app.inject({ method: 'GET', url: '/opds' });

@@ -82,7 +82,10 @@ export const BookdropSettingsSchema = z.object({
   keepOriginalEpubBackup: z.boolean().default(true),
   ebookConvertPath: z.string().default(''),
   ebookFolderTemplate: z.string().default('{Author}/{Title} ({Year})'),
+  ebookFileTemplate: z.string().default('{Author} - {Title} ({Year})'),
   audiobookFolderTemplate: z.string().default('{Author}/{Title} ({Year})'),
+  audiobookFileTemplate: z.string().default('{Author} - {Title} ({Year})'),
+  audiobookMultiFileTemplate: z.string().default('{Author} - {Title} ({Year}) - Part {Part}'),
   pollIntervalSeconds: z.number().int().min(5).max(300).default(20),
 
   // Built-in OPDS 1.2 feed (for KOReader / PocketBook)
@@ -243,6 +246,7 @@ export interface ActivityLogDTO {
 
 export type MigrationActionKind =
   | 'strip_calibre_id'
+  | 'rename_ebook_file'
   | 'merge_author_case'
   | 'organize_loose_file'
   | 'cleanup_calibre_artifact'
@@ -266,6 +270,7 @@ export interface MigrationPlanDTO {
   audiobooksDir: string;
   summary: {
     stripCalibreId: number;
+    renameEbookFile: number;
     mergeAuthorCase: number;
     organizeLooseFile: number;
     cleanupCalibreArtifact: number;
