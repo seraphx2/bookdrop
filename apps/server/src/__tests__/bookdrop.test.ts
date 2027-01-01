@@ -251,6 +251,10 @@ describe('End-to-end API, Scanner & Migration tool', () => {
       const exists = await fs.access(cleanPath).then(() => true).catch(() => false);
       expect(exists).toBe(true);
 
+      // Re-running migration plan must NOT propose renaming "Children of Time (2015)" to itself
+      const planAfterRes = await ctx.app.inject({ method: 'GET', url: '/api/migration/plan' });
+      expect(planAfterRes.json().summary.stripCalibreId).toBe(0);
+
       // Verify built-in OPDS 1.2 catalog, search, and ebook download
       const opdsRoot = await ctx.app.inject({ method: 'GET', url: '/opds' });
       expect(opdsRoot.statusCode).toBe(200);

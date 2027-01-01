@@ -43,7 +43,7 @@ export function FormatStatusBadge({
         : 'text-sky-400';
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-xs font-medium ${STATUS_STYLES[status]}`}
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${STATUS_STYLES[status]}`}
       title={`${mediaType === 'ebook' ? 'Ebook' : 'Audiobook'}: ${LABELS[status]}`}
     >
       <Icon className={`w-3.5 h-3.5 shrink-0 ${iconColor}`} />

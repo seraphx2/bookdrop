@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, formatBytes } from '../api';
 import { BookCover } from '../components/BookCover';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { MetadataEnrichModal } from '../components/MetadataEnrichModal';
 import { ReleaseSearchModal } from '../components/ReleaseSearchModal';
 import { FormatStatusBadge } from '../components/StatusBadge';
@@ -16,6 +17,7 @@ export function BookDetailPage() {
   const bookId = Number(id);
   const [searchType, setSearchType] = useState<MediaType | null>(null);
   const [showEnrichModal, setShowEnrichModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   const { data: book, isLoading } = useQuery({
     queryKey: ['book', bookId],
@@ -65,11 +67,7 @@ export function BookDetailPage() {
             Enrich via Hardcover
           </button>
           <button
-            onClick={() => {
-              if (confirm(`Remove "${book.title}" from Bookdrop? (Files on disk will NOT be deleted.)`)) {
-                deleteMutation.mutate();
-              }
-            }}
+            onClick={() => setShowDeleteConfirm(true)}
             className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-medium inline-flex items-center gap-1.5"
           >
             <Trash2 className="w-3.5 h-3.5" /> Remove from DB
@@ -160,6 +158,19 @@ export function BookDetailPage() {
         <MetadataEnrichModal
           book={book}
           onClose={() => setShowEnrichModal(false)}
+        />
+      )}
+
+      {showDeleteConfirm && (
+        <ConfirmModal
+          title="Remove Book from Bookdrop"
+          description={`Remove "${book.title}" by ${book.authorName} from Bookdrop's database?`}
+          details="Your ebook and audiobook files on disk will NOT be deleted."
+          confirmLabel="Remove from DB"
+          tone="danger"
+          isPending={deleteMutation.isPending}
+          onCancel={() => setShowDeleteConfirm(false)}
+          onConfirm={() => deleteMutation.mutate()}
         />
       )}
     </div>
