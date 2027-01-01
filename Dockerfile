@@ -26,9 +26,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PORT=8787 \
     HOST=0.0.0.0 \
     CONFIG_DIR=/config \
-    EBOOKS_DIR=/ebooks \
-    AUDIOBOOKS_DIR=/audiobooks \
-    DOWNLOADS_DIR=/downloads \
+    EBOOKS_DIR=/media/ebooks \
+    AUDIOBOOKS_DIR=/media/audiobooks \
     QT_QPA_PLATFORM=offscreen
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -51,7 +50,7 @@ COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
 COPY --from=builder /app/apps/server/dist ./apps/server/dist
 COPY --from=builder /app/apps/web/dist ./apps/web/dist
 
-RUN mkdir -p /config /downloads /ebooks /audiobooks
+RUN mkdir -p /config /media/ebooks /media/audiobooks
 
 EXPOSE 8787
 
