@@ -25,6 +25,7 @@ import { SettingsService } from './services/settingsService.js';
 
 export interface AppContext {
   app: FastifyInstance;
+  opdsApp: FastifyInstance;
   db: BookdropDatabase;
   settings: SettingsService;
   converter: ConverterService;
@@ -593,8 +594,13 @@ export async function createApp(options?: { dbPath?: string; startMonitor?: bool
     return { ok: true, scanned };
   });
 
-  // Built-in OPDS 1.2 feed for KOReader / PocketBook
+  // Built-in OPDS 1.2 feed (also mounted on dedicated OPDS-only listener so UI/API stay LAN-only)
   registerOpdsRoutes(app, db, settings);
+
+  const opdsApp = Fastify({ logger: false });
+  registerOpdsRoutes(opdsApp, db, settings);
+  opdsApp.get('/', async (_req, reply) => reply.redirect('/opds'));
+  opdsApp.setNotFoundHandler((_req, reply) => reply.code(404).send('Not found'));
 
   // Serve built React SPA when present (production / Docker)
   if (fs.existsSync(envConfig.webDistDir)) {
@@ -627,6 +633,7 @@ export async function createApp(options?: { dbPath?: string; startMonitor?: bool
 
   return {
     app,
+    opdsApp,
     db,
     settings,
     converter,

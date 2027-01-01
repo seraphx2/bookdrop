@@ -266,8 +266,15 @@ describe('End-to-end API, Scanner & Migration tool', () => {
       expect(opdsDownload.statusCode).toBe(200);
       expect(opdsDownload.headers['content-type']).toContain('application/epub+zip');
       expect(opdsDownload.body).toBe('fake epub');
+
+      // Verify dedicated OPDS-only app serves /opds but blocks UI/API routes
+      const opdsOnlyFeed = await ctx.opdsApp.inject({ method: 'GET', url: '/opds' });
+      expect(opdsOnlyFeed.statusCode).toBe(200);
+      expect(opdsOnlyFeed.body).toContain('Bookdrop Catalog');
+      const opdsBlockedApi = await ctx.opdsApp.inject({ method: 'GET', url: '/api/settings' });
+      expect(opdsBlockedApi.statusCode).toBe(404);
     } finally {
-      await ctx.app.close();
+      await Promise.all([ctx.app.close(), ctx.opdsApp.close()]);
       ctx.db.close();
     }
   });

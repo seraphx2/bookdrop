@@ -292,21 +292,30 @@ export function SettingsPage() {
 
   const renderOpdsSection = () => (
     <Section title="Built-in OPDS 1.2 Server">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2">
-        <div className="truncate">
-          <span className="text-slate-400">Feed: </span>
-          <code className="text-indigo-300 font-mono">
-            {typeof window !== 'undefined' ? `${window.location.origin}/opds` : '/opds'}
-          </code>
+      <div className="space-y-2 text-xs bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="truncate">
+            <span className="text-slate-400">OPDS-Only Port (for Nginx / HTTPS proxy): </span>
+            <code className="text-emerald-300 font-mono">
+              {typeof window !== 'undefined'
+                ? `${window.location.protocol}//${window.location.hostname}:8586/opds`
+                : ':8586/opds'}
+            </code>
+          </div>
+          <a
+            href="/opds"
+            target="_blank"
+            rel="noreferrer"
+            className="text-indigo-400 hover:underline font-medium shrink-0"
+          >
+            Open XML ↗
+          </a>
         </div>
-        <a
-          href="/opds"
-          target="_blank"
-          rel="noreferrer"
-          className="text-indigo-400 hover:underline font-medium shrink-0"
-        >
-          Open XML ↗
-        </a>
+        <div className="text-[11px] text-slate-500">
+          Port <code className="text-slate-400">8586</code> serves only{' '}
+          <code className="text-slate-400">/opds/*</code> (catalog, covers, downloads) with zero UI
+          or API routes exposed. Always put HTTPS (TLS) in front when exposing Basic Auth externally.
+        </div>
       </div>
       <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
         <input

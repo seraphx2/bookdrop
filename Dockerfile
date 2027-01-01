@@ -24,6 +24,7 @@ FROM node:24-slim AS runtime
 ENV DEBIAN_FRONTEND=noninteractive \
     NODE_ENV=production \
     PORT=8585 \
+    OPDS_PORT=8586 \
     HOST=0.0.0.0 \
     CONFIG_DIR=/config \
     EBOOKS_DIR=/media/ebooks \
@@ -52,7 +53,7 @@ COPY --from=builder /app/apps/web/dist ./apps/web/dist
 
 RUN mkdir -p /config /media/ebooks /media/audiobooks
 
-EXPOSE 8585
+EXPOSE 8585 8586
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD curl -fsS http://127.0.0.1:8585/api/health || exit 1
