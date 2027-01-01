@@ -1,0 +1,23 @@
+services:
+  bookdrop:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: bookdrop:latest
+    container_name: bookdrop
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - TZ=America/New_York
+      - PORT=8787
+      - CONFIG_DIR=/config
+      - EBOOKS_DIR=/ebooks
+      - AUDIOBOOKS_DIR=/audiobooks
+      - DOWNLOADS_DIR=/downloads
+    volumes:
+      - ./config:/config
+      # Mount your NAS paths so hardlinks work when downloads & libraries share a filesystem:
+      - /path/to/downloads:/downloads
+      - /path/to/ebooks:/ebooks
+      - /path/to/audiobooks:/audiobooks

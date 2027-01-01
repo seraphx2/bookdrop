@@ -1,0 +1,26 @@
+{
+  "name": "bookdrop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/shared",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w @bookdrop/server\" \"npm run dev -w @bookdrop/web\"",
+    "dev:web": "npm run dev -w @bookdrop/web",
+    "build": "npm run build -w @bookdrop/shared && npm run build -w @bookdrop/server && npm run build -w @bookdrop/web",
+    "start": "node apps/server/dist/index.js",
+    "test": "npm run test -w @bookdrop/server",
+    "typecheck": "npm run typecheck -w @bookdrop/shared && npm run typecheck -w @bookdrop/server && npm run typecheck -w @bookdrop/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}
