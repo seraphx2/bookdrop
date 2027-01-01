@@ -16,9 +16,11 @@ import { api } from '../api';
 import { BookCover } from '../components/BookCover';
 import { ReleaseSearchModal } from '../components/ReleaseSearchModal';
 import { FormatStatusBadge } from '../components/StatusBadge';
+import { useToast } from '../components/ToastProvider';
 
 export function LibraryPage() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [mediaFilter, setMediaFilter] = useState<'' | MediaType>('');
@@ -52,10 +54,21 @@ export function LibraryPage() {
 
   const scanMutation = useMutation({
     mutationFn: () => api.scanLibrary('all', false),
-    onSuccess: () => {
+    onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['books'] });
       queryClient.invalidateQueries({ queryKey: ['stats'] });
       queryClient.invalidateQueries({ queryKey: ['unmatched'] });
+      toast({
+        title: 'Library scan complete',
+        description: `${res.importedOrUpdated} indexed across ${res.scannedFolders} folders (${res.unmatchedQueued} unmatched).`,
+      });
+    },
+    onError: (err) => {
+      toast({
+        title: 'Library scan failed',
+        description: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      });
     },
   });
 
@@ -122,13 +135,6 @@ export function LibraryPage() {
               }}
             />
           </div>
-        </div>
-      )}
-
-      {scanMutation.data && (
-        <div className="px-4 py-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-sm text-emerald-300">
-          Scan complete: {scanMutation.data.importedOrUpdated} indexed across{' '}
-          {scanMutation.data.scannedFolders} folders ({scanMutation.data.unmatchedQueued} unmatched).
         </div>
       )}
 

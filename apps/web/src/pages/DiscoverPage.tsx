@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { FormatStatusBadge } from '../components/StatusBadge';
+import { useToast } from '../components/ToastProvider';
 
 function normalizeText(s: string | null | undefined): string {
   return (s ?? '')
@@ -52,6 +53,7 @@ function findExistingBook(item: MetadataSearchResult, library: BookDTO[]): BookD
 
 export function DiscoverPage() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
   const [provider, setProvider] = useState<'auto' | 'hardcover' | 'openlibrary'>('auto');
@@ -93,9 +95,10 @@ export function DiscoverPage() {
         monitoredEbook: monEbook,
         monitoredAudiobook: monAudio,
       }),
-    onSuccess: () => {
+    onSuccess: (_created, item) => {
       queryClient.invalidateQueries({ queryKey: ['books'] });
       queryClient.invalidateQueries({ queryKey: ['stats'] });
+      toast({ title: `Added "${item.title}" to library` });
     },
   });
 

@@ -218,7 +218,7 @@ export class MigrationService {
           const ext = path.extname(lower);
 
           if (mediaType === 'ebook') {
-            if (lower.endsWith('.original_epub')) {
+            if (lower.endsWith('.original_epub') && !this.settings.get().keepOriginalEpubBackup) {
               actions.push({
                 id: makeActionId('cleanup_calibre_artifact', fullFile),
                 kind: 'cleanup_calibre_artifact',

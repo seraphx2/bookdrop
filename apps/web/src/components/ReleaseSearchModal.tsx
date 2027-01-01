@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MediaType, ReleaseSearchResult } from '@bookdrop/shared';
-import { ChevronDown, ChevronRight, Download, Filter, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Filter, RefreshCw, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { api, formatBytes } from '../api';
+import { useToast } from './ToastProvider';
 
 function getAuthorLastName(authorName: string): string {
   const parts = authorName.replace(/[.,]/g, ' ').trim().split(/\s+/).filter(Boolean);
@@ -23,6 +24,7 @@ export function ReleaseSearchModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const authorLastName = getAuthorLastName(authorName);
   const initialQuery = authorLastName ? `${bookTitle.trim()} ${authorLastName}` : bookTitle.trim();
 
@@ -36,7 +38,6 @@ export function ReleaseSearchModal({
   const [showFilteredOut, setShowFilteredOut] = useState(false);
   const [bypassCache, setBypassCache] = useState(false);
   const [grabbedGuid, setGrabbedGuid] = useState<string | null>(null);
-  const [grabMessage, setGrabMessage] = useState<string | null>(null);
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['releases', bookId, mediaType, submittedQuery, bypassCache],
@@ -88,10 +89,20 @@ export function ReleaseSearchModal({
       }),
     onSuccess: (_res, rel) => {
       setGrabbedGuid(rel.guid);
-      setGrabMessage(`Sent "${rel.title}" to qBittorrent!`);
+      toast({
+        title: 'Sent to qBittorrent',
+        description: `${rel.title} (seeding files are never moved or deleted).`,
+      });
       queryClient.invalidateQueries({ queryKey: ['books'] });
       queryClient.invalidateQueries({ queryKey: ['downloads'] });
       queryClient.invalidateQueries({ queryKey: ['stats'] });
+    },
+    onError: (err) => {
+      toast({
+        title: 'Failed to grab release',
+        description: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      });
     },
   });
 
@@ -324,19 +335,6 @@ export function ReleaseSearchModal({
             )}
           </div>
         </div>
-
-        {grabMessage && (
-          <div className="mx-4 mt-3 px-4 py-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-sm flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>{grabMessage} (Seeding files in qBit will never be moved or deleted.)</span>
-          </div>
-        )}
-
-        {grabMutation.error && (
-          <div className="mx-4 mt-3 px-4 py-2.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-sm">
-            {(grabMutation.error as Error).message}
-          </div>
-        )}
 
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {isLoading ? (

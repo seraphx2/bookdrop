@@ -228,7 +228,8 @@ describe('End-to-end API, Scanner & Migration tool', () => {
       const plan = planRes.json();
       expect(plan.summary.stripCalibreId).toBe(1);
       expect(plan.summary.organizeLooseFile).toBe(1);
-      expect(plan.summary.cleanupCalibreArtifact).toBe(2); // .original_epub + metadata.db
+      // keepOriginalEpubBackup defaults to true, so .original_epub is preserved and only metadata.db is flagged
+      expect(plan.summary.cleanupCalibreArtifact).toBe(1);
 
       // Execute strip_calibre_id + cleanup_calibre_artifact
       const idsToRun = plan.actions

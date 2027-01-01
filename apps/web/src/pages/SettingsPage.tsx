@@ -23,6 +23,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../api';
+import { useToast } from '../components/ToastProvider';
 
 type SectionId =
   | 'paths'
@@ -83,6 +84,7 @@ const VALID_SECTIONS = new Set<SectionId>(Object.keys(SECTION_KEYS) as SectionId
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
   const { data: savedSettings, isLoading } = useQuery({
@@ -131,7 +133,6 @@ export function SettingsPage() {
       }
     >
   >({});
-  const [savedNotice, setSavedNotice] = useState(false);
 
   useEffect(() => {
     if (savedSettings && !form) setForm(savedSettings);
@@ -162,10 +163,16 @@ export function SettingsPage() {
     mutationFn: (next: BookdropSettings) => api.updateSettings(next),
     onSuccess: (updated) => {
       setForm(updated);
-      setSavedNotice(true);
-      setTimeout(() => setSavedNotice(false), 3000);
+      toast({ title: 'Settings saved' });
       queryClient.setQueryData(['settings'], updated);
       queryClient.invalidateQueries({ queryKey: ['health'] });
+    },
+    onError: (err) => {
+      toast({
+        title: 'Failed to save settings',
+        description: err instanceof Error ? err.message : String(err),
+        tone: 'error',
+      });
     },
   });
 
@@ -785,12 +792,6 @@ export function SettingsPage() {
           </button>
         </div>
       </div>
-
-      {savedNotice && (
-        <div className="px-4 py-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-sm">
-          Settings saved!
-        </div>
-      )}
 
       <div className="flex flex-col md:flex-row gap-6 items-start">
         <nav className="w-full md:w-56 shrink-0 rounded-xl border border-slate-800/80 bg-slate-900/50 p-2.5 space-y-3">

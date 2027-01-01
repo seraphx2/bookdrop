@@ -9,11 +9,13 @@ import { ConfirmModal } from '../components/ConfirmModal';
 import { MetadataEnrichModal } from '../components/MetadataEnrichModal';
 import { ReleaseSearchModal } from '../components/ReleaseSearchModal';
 import { FormatStatusBadge } from '../components/StatusBadge';
+import { useToast } from '../components/ToastProvider';
 
 export function BookDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const bookId = Number(id);
   const [searchType, setSearchType] = useState<MediaType | null>(null);
   const [showEnrichModal, setShowEnrichModal] = useState(false);
@@ -39,7 +41,19 @@ export function BookDetailPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['books'] });
       queryClient.invalidateQueries({ queryKey: ['stats'] });
+      toast({
+        tone: 'info',
+        title: book ? `Removed "${book.title}"` : 'Book removed',
+        description: 'Removed from Bookdrop database (files on disk untouched).',
+      });
       navigate('/');
+    },
+    onError: (err) => {
+      toast({
+        tone: 'error',
+        title: 'Failed to remove book',
+        description: String(err),
+      });
     },
   });
 
