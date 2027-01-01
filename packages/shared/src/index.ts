@@ -216,6 +216,22 @@ export interface ReleaseSearchResult {
   scoreReasons: string[];
 }
 
+export interface QbitMatchDTO {
+  hash: string;
+  name: string;
+  category: string;
+  state: string;
+  progress: number;
+  isCompleted: boolean;
+  size: number;
+  contentPath: string;
+  mappedPath: string;
+  addedOn: number;
+  previouslyGrabbed: boolean;
+  score: number;
+  matchReasons: string[];
+}
+
 export interface UnmatchedItemDTO {
   id: number;
   mediaType: MediaType;
@@ -244,9 +260,12 @@ export interface ActivityLogDTO {
   createdAt: string;
 }
 
+export type MigrationActionCategory = 'organize' | 'calibre';
+
 export type MigrationActionKind =
   | 'strip_calibre_id'
-  | 'rename_ebook_file'
+  | 'rename_folder'
+  | 'rename_file'
   | 'merge_author_case'
   | 'organize_loose_file'
   | 'cleanup_calibre_artifact'
@@ -255,6 +274,7 @@ export type MigrationActionKind =
 
 export interface MigrationActionDTO {
   id: string;
+  category: MigrationActionCategory;
   kind: MigrationActionKind;
   mediaType: MediaType;
   sourcePath: string;
@@ -270,7 +290,8 @@ export interface MigrationPlanDTO {
   audiobooksDir: string;
   summary: {
     stripCalibreId: number;
-    renameEbookFile: number;
+    renameFolder: number;
+    renameFile: number;
     mergeAuthorCase: number;
     organizeLooseFile: number;
     cleanupCalibreArtifact: number;

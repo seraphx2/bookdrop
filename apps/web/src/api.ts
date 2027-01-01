@@ -11,6 +11,7 @@ import type {
   MigrationExecuteResultDTO,
   MigrationPlanDTO,
   PartialBookdropSettings,
+  QbitMatchDTO,
   ReleaseSearchResult,
   UnmatchedItemDTO,
 } from '@bookdrop/shared';
@@ -102,6 +103,25 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(patch),
     }),
+  getQbitMatches: (
+    bookId: number,
+    params?: { mediaType?: MediaType; q?: string; allCategories?: boolean; showAll?: boolean }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.mediaType) qs.set('mediaType', params.mediaType);
+    if (params?.q) qs.set('q', params.q);
+    if (params?.allCategories !== undefined) qs.set('allCategories', String(params.allCategories));
+    if (params?.showAll) qs.set('showAll', 'true');
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest<{ totalInQbit: number; matches: QbitMatchDTO[] }>(
+      `/api/books/${bookId}/qbit-matches${suffix}`
+    );
+  },
+  importFromQbit: (bookId: number, body: { hash: string; mediaType: MediaType }) =>
+    apiRequest<{ ok: boolean; downloadId: number; destDir: string; book: BookDTO }>(
+      `/api/books/${bookId}/import-from-qbit`,
+      { method: 'POST', body: JSON.stringify(body) }
+    ),
   startBulkEnrich: (onlyUnlinked = true) =>
     apiRequest<{
       running: boolean;

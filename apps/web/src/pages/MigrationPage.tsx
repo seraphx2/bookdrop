@@ -1,38 +1,45 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { MigrationActionDTO } from '@bookdrop/shared';
-import { AlertTriangle, FolderSync, Play, RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import type { MigrationActionCategory, MigrationActionDTO } from '@bookdrop/shared';
+import { AlertTriangle, Archive, FolderSync, Play, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { useToast } from '../components/ToastProvider';
 
 const KIND_LABELS: Record<MigrationActionDTO['kind'], string> = {
-  strip_calibre_id: 'Normalize Book Folders (Template & Calibre IDs)',
-  rename_ebook_file: 'Normalize Ebook Filenames',
+  rename_folder: 'Normalize Book Folders (Template)',
+  rename_file: 'Normalize Book & Audiobook Filenames',
   merge_author_case: 'Merge Duplicate Author Casing',
   organize_loose_file: 'Organize Loose Root Files',
   convert_to_epub: 'Convert Non-EPUB to EPUB',
-  cleanup_calibre_artifact: 'Archive Calibre Artifacts (_calibre_backup/)',
   flag_stray_file: 'Flagged Stray Files (Manual Review)',
+  strip_calibre_id: 'Strip Calibre (n) Folder IDs',
+  cleanup_calibre_artifact: 'Archive Calibre Artifacts (_calibre_backup/)',
 };
 
-export function MigrationPage() {
+export function MigrationPage({ mode }: { mode: MigrationActionCategory }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [triggerAbsScan, setTriggerAbsScan] = useState(true);
   const [showConfirm, setShowConfirm] = useState(false);
 
+  const isCalibre = mode === 'calibre';
+
   const { data: plan, isFetching, refetch, error } = useQuery({
     queryKey: ['migration-plan'],
     queryFn: api.getMigrationPlan,
   });
 
+  const visibleActions = useMemo(
+    () => (plan?.actions ?? []).filter((a) => a.category === mode),
+    [plan?.actions, mode]
+  );
+
   useEffect(() => {
-    if (plan) {
-      setSelected(new Set(plan.actions.filter((a) => a.safeByDefault).map((a) => a.id)));
-    }
-  }, [plan]);
+    setSelected(new Set(visibleActions.filter((a) => a.safeByDefault).map((a) => a.id)));
+  }, [visibleActions]);
 
   const execMutation = useMutation({
     mutationFn: () => api.executeMigration([...selected], triggerAbsScan),
@@ -41,7 +48,7 @@ export function MigrationPage() {
       queryClient.invalidateQueries({ queryKey: ['books'] });
       queryClient.invalidateQueries({ queryKey: ['activity'] });
       toast({
-        title: `Migration complete (${res.succeeded}/${res.executed} succeeded)`,
+        title: `${isCalibre ? 'Calibre migration' : 'Organize & Rename'} complete (${res.succeeded}/${res.executed} succeeded)`,
         description: [
           res.failed > 0 ? `${res.failed} failed` : null,
           res.backupDir ? `Backup: ${res.backupDir}` : null,
@@ -55,7 +62,7 @@ export function MigrationPage() {
     },
     onError: (err) => {
       toast({
-        title: 'Migration failed',
+        title: `${isCalibre ? 'Calibre migration' : 'Organize & Rename'} failed`,
         description: err instanceof Error ? err.message : String(err),
         tone: 'error',
       });
@@ -72,10 +79,9 @@ export function MigrationPage() {
   };
 
   const selectKind = (kind: MigrationActionDTO['kind'], on: boolean) => {
-    if (!plan) return;
     setSelected((prev) => {
       const next = new Set(prev);
-      for (const a of plan.actions) {
+      for (const a of visibleActions) {
         if (a.kind === kind) {
           if (on) next.add(a.id);
           else next.delete(a.id);
@@ -86,7 +92,7 @@ export function MigrationPage() {
   };
 
   const grouped = new Map<MigrationActionDTO['kind'], MigrationActionDTO[]>();
-  for (const a of plan?.actions ?? []) {
+  for (const a of visibleActions) {
     const list = grouped.get(a.kind) ?? [];
     list.push(a);
     grouped.set(a.kind, list);
@@ -97,13 +103,38 @@ export function MigrationPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-            <FolderSync className="w-6 h-6 text-indigo-400" /> Calibre → Clean ABS Migration
+            {isCalibre ? (
+              <>
+                <Archive className="w-6 h-6 text-amber-400" /> Calibre Migration (One-Time Cleanup)
+              </>
+            ) : (
+              <>
+                <FolderSync className="w-6 h-6 text-indigo-400" /> Organize &amp; Rename
+              </>
+            )}
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Dry-run preview before touching any files. Strips Calibre <code className="text-slate-300">(n)</code>{' '}
-            suffixes, merges case-duplicate author folders, and safely archives Calibre leftovers into{' '}
-            <code className="text-slate-300">_calibre_backup/</code> while keeping ABS{' '}
-            <code className="text-slate-300">metadata.json</code> intact.
+            {isCalibre ? (
+              <>
+                Optional one-time cleanup — <strong className="text-slate-300">not required</strong>.
+                Bookdrop is designed so you don&apos;t have to rely on Calibre (EPUB conversion and
+                normalization are already built in under{' '}
+                <Link to="/settings#conversion" className="text-indigo-400 hover:underline">
+                  Settings → Ebook Conversion
+                </Link>
+                ), and this tool helps you migrate off it by stripping Calibre{' '}
+                <code className="text-slate-300">(n)</code> folder IDs into your naming template and
+                safely archiving Calibre leftovers (<code className="text-slate-300">metadata.db</code>
+                , <code className="text-slate-300">metadata.opf</code>) into{' '}
+                <code className="text-slate-300">_calibre_backup/</code>.
+              </>
+            ) : (
+              <>
+                Dry-run preview comparing your Ebooks &amp; Audiobooks on disk against your
+                configured Naming Templates. Normalizes folder and file names, merges case-duplicate
+                author folders, organizes loose root files, and converts non-EPUBs.
+              </>
+            )}
           </p>
         </div>
 
@@ -113,7 +144,7 @@ export function MigrationPage() {
           className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-medium inline-flex items-center gap-2"
         >
           <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
-          Refresh Dry-Run Plan
+          Refresh Preview
         </button>
       </div>
 
@@ -125,21 +156,27 @@ export function MigrationPage() {
 
       {plan && (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-7 gap-2.5 text-center">
-            <MiniCount label="Folders" count={plan.summary.stripCalibreId} />
-            <MiniCount label="Filenames" count={plan.summary.renameEbookFile} />
-            <MiniCount label="Author Case" count={plan.summary.mergeAuthorCase} />
-            <MiniCount label="Loose Files" count={plan.summary.organizeLooseFile} />
-            <MiniCount label="Convert EPUB" count={plan.summary.convertToEpub} />
-            <MiniCount label="Calibre Cruft" count={plan.summary.cleanupCalibreArtifact} />
-            <MiniCount label="Stray Files" count={plan.summary.flagStrayFile} />
-          </div>
+          {isCalibre ? (
+            <div className="grid grid-cols-2 md:grid-cols-2 gap-2.5 text-center max-w-md">
+              <MiniCount label="Calibre (n) Folders" count={plan.summary.stripCalibreId} />
+              <MiniCount label="Calibre Artifacts" count={plan.summary.cleanupCalibreArtifact} />
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5 text-center">
+              <MiniCount label="Folders" count={plan.summary.renameFolder} />
+              <MiniCount label="Filenames" count={plan.summary.renameFile} />
+              <MiniCount label="Author Case" count={plan.summary.mergeAuthorCase} />
+              <MiniCount label="Loose Files" count={plan.summary.organizeLooseFile} />
+              <MiniCount label="Convert EPUB" count={plan.summary.convertToEpub} />
+              <MiniCount label="Stray Files" count={plan.summary.flagStrayFile} />
+            </div>
+          )}
 
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-4 text-sm">
               <span className="font-medium text-slate-200">
                 Selected: <strong className="text-indigo-300">{selected.size}</strong> /{' '}
-                {plan.actions.length} actions
+                {visibleActions.length} actions
               </span>
               <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
                 <input
@@ -147,7 +184,7 @@ export function MigrationPage() {
                   checked={triggerAbsScan}
                   onChange={(e) => setTriggerAbsScan(e.target.checked)}
                 />
-                Trigger Audiobookshelf library scan after execution
+                Trigger media server scan after execution
               </label>
             </div>
 
@@ -161,9 +198,11 @@ export function MigrationPage() {
             </button>
           </div>
 
-          {plan.actions.length === 0 ? (
+          {visibleActions.length === 0 ? (
             <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-10 text-center text-slate-400 text-sm">
-              Your folders look completely clean! No Calibre IDs, case duplicates, or loose files found.
+              {isCalibre
+                ? 'All Calibre leftovers are cleared! No Calibre (n) folder IDs or artifacts remain.'
+                : 'Your library matches your Naming Templates! No folder/file renames, case duplicates, or loose files found.'}
             </div>
           ) : (
             <div className="space-y-4">
@@ -232,9 +271,13 @@ export function MigrationPage() {
 
       {showConfirm && (
         <ConfirmModal
-          title="Execute Migration Actions"
-          description={`Run ${selected.size} selected migration action${selected.size === 1 ? '' : 's'} against your library folders?`}
-          details="Calibre artifacts are archived to _calibre_backup/ (never permanently deleted), and existing ABS metadata.json & cover.jpg files are kept inside renamed folders."
+          title={isCalibre ? 'Execute Calibre Migration' : 'Execute Organize & Rename'}
+          description={`Run ${selected.size} selected ${isCalibre ? 'Calibre migration' : 'organize & rename'} action${selected.size === 1 ? '' : 's'} against your library?`}
+          details={
+            isCalibre
+              ? 'Calibre artifacts are archived to _calibre_backup/ (never permanently deleted), and existing metadata.json & cover.jpg files are kept inside renamed folders.'
+              : 'Existing metadata.json, cover.jpg, and .original_epub backups are preserved inside renamed folders.'
+          }
           confirmLabel={`Execute ${selected.size} Action${selected.size === 1 ? '' : 's'}`}
           tone="success"
           isPending={execMutation.isPending}

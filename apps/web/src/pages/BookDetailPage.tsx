@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MediaType } from '@bookdrop/shared';
-import { ArrowLeft, BookOpen, Headphones, Search, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, HardDriveDownload, Headphones, Search, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, formatBytes } from '../api';
 import { BookCover } from '../components/BookCover';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { MetadataEnrichModal } from '../components/MetadataEnrichModal';
+import { QbitImportModal } from '../components/QbitImportModal';
 import { ReleaseSearchModal } from '../components/ReleaseSearchModal';
 import { FormatStatusBadge } from '../components/StatusBadge';
 import { useToast } from '../components/ToastProvider';
@@ -18,6 +19,7 @@ export function BookDetailPage() {
   const { toast } = useToast();
   const bookId = Number(id);
   const [searchType, setSearchType] = useState<MediaType | null>(null);
+  const [qbitImportType, setQbitImportType] = useState<MediaType | null>(null);
   const [showEnrichModal, setShowEnrichModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
@@ -72,7 +74,23 @@ export function BookDetailPage() {
         >
           <ArrowLeft className="w-4 h-4" /> Back to Library
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() =>
+              setQbitImportType(
+                book.ebookStatus !== 'available'
+                  ? 'ebook'
+                  : book.audiobookStatus !== 'available'
+                    ? 'audiobook'
+                    : 'ebook'
+              )
+            }
+            className="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-200 border border-emerald-500/30 text-xs font-medium inline-flex items-center gap-1.5"
+            title="Find & import directly from an existing download in your download client"
+          >
+            <HardDriveDownload className="w-3.5 h-3.5" />
+            Local Import
+          </button>
           <button
             onClick={() => setShowEnrichModal(true)}
             className="px-3 py-1.5 rounded-lg bg-violet-600/20 hover:bg-violet-600/30 text-violet-200 border border-violet-500/30 text-xs font-medium inline-flex items-center gap-1.5"
@@ -168,6 +186,16 @@ export function BookDetailPage() {
         />
       )}
 
+      {qbitImportType && (
+        <QbitImportModal
+          bookId={book.id}
+          bookTitle={book.title}
+          authorName={book.authorName}
+          initialMediaType={qbitImportType}
+          onClose={() => setQbitImportType(null)}
+        />
+      )}
+
       {showEnrichModal && (
         <MetadataEnrichModal
           book={book}
@@ -212,13 +240,13 @@ function FormatPanel({
 }) {
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           {icon}
           <h2 className="font-semibold text-base">{title}</h2>
           <FormatStatusBadge mediaType={mediaType} status={status} compact />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={onToggleMonitor}
             className={`px-2.5 py-1 rounded-md text-xs font-medium border ${

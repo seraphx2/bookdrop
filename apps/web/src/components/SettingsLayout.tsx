@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { FolderSync, HardDriveDownload, Settings } from 'lucide-react';
+import { Archive, FolderSync, HardDriveDownload, Settings } from 'lucide-react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { api } from '../api';
 
@@ -18,7 +18,8 @@ export function SettingsLayout() {
       icon: HardDriveDownload,
       badge: stats?.unmatchedPending || undefined,
     },
-    { to: '/settings/migration', label: 'Calibre Migration', icon: FolderSync },
+    { to: '/settings/organize', label: 'Organize & Rename', icon: FolderSync },
+    { to: '/settings/calibre', label: 'Calibre Migration', icon: Archive },
   ];
 
   return (
